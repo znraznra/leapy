@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="data/icons/hicolor/scalable/apps/dev.lapinux.Leapy.svg" alt="Leapy icon: a play button on an indigo film strip" width="128" height="128">
+  <img src="data/icons/hicolor/scalable/apps/dev.lapinux.Leapy.svg" alt="Leapy icon: a cyan-to-blue rabbit on a dark indigo rounded square" width="128" height="128">
 </p>
 
 <h1 align="center">Leapy</h1>

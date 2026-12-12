@@ -81,7 +81,8 @@ measured on Windows only.
 
 ## 6. Decide or tidy
 
-- `CLAUDE.md` has a learned rule to build with iced instead of libcosmic. Linux
-  still builds on libcosmic. Decide whether that rule applies to Linux before a
-  session on the Linux machine acts on it.
-- The icon's alternative text in `README.md` still describes the old film strip.
+- Decided 2026-12-12: the learned rule to build with iced applies to Linux too.
+  Linux moves off libcosmic, so the `PKGBUILD` and the shared-crate pins in
+  `Cargo.toml` change with it, and Wayland and screen-reader support are dropped.
+  Not started: the Windows iced shims (`windows/`) are the base to port from.
+- Done: the icon's alternative text in `README.md` now describes the rabbit.
