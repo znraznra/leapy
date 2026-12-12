@@ -112,9 +112,14 @@ fn probe_json(path: &Path) -> Result<Value, String> {
         // only the file itself is read: nothing it points to, and nothing over the network
         ("access-references", "no"), ("ytdl", "no"), ("demuxer-lavf-o", "protocol_whitelist=[file]")];
     for (k, v) in options {
-        let (k, v) = (CString::new(k).unwrap_or_default(), CString::new(v).unwrap_or_default());
+        let (key, value) = (CString::new(k).unwrap_or_default(), CString::new(v).unwrap_or_default());
         // SAFETY: valid C strings, handle not yet initialised.
-        unsafe { ffi::mpv_set_option_string(h, k.as_ptr(), v.as_ptr()) };
+        if unsafe { ffi::mpv_set_option_string(h, key.as_ptr(), value.as_ptr()) } < 0 {
+            // a limit that did not take would let the file reach further than itself
+            // SAFETY: handle created above and destroyed only here on this path.
+            unsafe { ffi::mpv_terminate_destroy(h) };
+            return Err(format!("The details could not be read safely (libmpv refused the option {k})."));
+        }
     }
     // SAFETY: handle created above and not yet destroyed.
     if unsafe { ffi::mpv_initialize(h) } < 0 {
