@@ -707,24 +707,33 @@ pub mod image {
 }
 
 pub mod svg {
-    use super::*;
-
     pub use iced::widget::svg::*;
 }
 
+/// One entry of a drop-down: its place in the list and what it shows. Two
+/// entries with the same text are still told apart by their place.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DropdownEntry {
+    index: usize,
+    label: String,
+}
+
+impl std::fmt::Display for DropdownEntry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.label)
+    }
+}
+
 /// A drop-down list over `options`, with `selected` as the chosen index.
-pub fn dropdown<'a, M>(options: Vec<String>, selected: Option<usize>, on_select: impl Fn(usize) -> M + 'a) -> iced::widget::PickList<'a, String, Vec<String>, String, M, Theme, Renderer>
+pub fn dropdown<'a, M>(options: Vec<String>, selected: Option<usize>, on_select: impl Fn(usize) -> M + 'a) -> iced::widget::PickList<'a, DropdownEntry, Vec<DropdownEntry>, DropdownEntry, M, Theme, Renderer>
 where
     M: Clone + 'a,
 {
-    let chosen = selected.and_then(|i| options.get(i).cloned());
-    let listed = options.clone();
-    iced::widget::pick_list(options, chosen, move |picked: String| {
-        let index = listed.iter().position(|o| *o == picked).unwrap_or(0);
-        on_select(index)
-    })
-    // libcosmic's drop-downs are body text, 14 px, not the 16 px iced default.
-    .text_size(14.0)
+    let entries: Vec<DropdownEntry> = options.into_iter().enumerate().map(|(index, label)| DropdownEntry { index, label }).collect();
+    let chosen = selected.and_then(|i| entries.get(i).cloned());
+    iced::widget::pick_list(entries, chosen, move |picked: DropdownEntry| on_select(picked.index))
+        // libcosmic's drop-downs are body text, 14 px, not the 16 px iced default.
+        .text_size(14.0)
 }
 
 /// Cards in rows that wrap to the width, as libcosmic's `flex_row` lays them.

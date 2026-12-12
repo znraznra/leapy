@@ -437,6 +437,11 @@ impl App {
                         Some(s) if s > i => Some(s - 1),
                         o => o,
                     };
+                    // the rows after it moved up, so a picked row is no longer where it was
+                    if self.picked.as_deref().is_some_and(|p| p.starts_with("station:")) {
+                        self.picked = None;
+                    }
+                    self.last_pick = None;
                     self.radio.form = None;
                     self.save_stations();
                 }
@@ -452,6 +457,14 @@ impl App {
                 if let Some(to) = to.filter(|to| i < self.stations.len() && *to < self.stations.len()) {
                     self.stations.swap(i, to);
                     self.station = swapped(self.station, i, to);
+                    // the pick follows its station
+                    let (a, b) = (format!("station:{i}"), format!("station:{to}"));
+                    if self.picked.as_deref() == Some(a.as_str()) {
+                        self.picked = Some(b);
+                    } else if self.picked.as_deref() == Some(b.as_str()) {
+                        self.picked = Some(a);
+                    }
+                    self.last_pick = None;
                     self.radio.form = None;
                     self.save_stations();
                 }

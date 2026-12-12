@@ -30,10 +30,16 @@ pub fn subscription(roots: Vec<PathBuf>) -> Subscription<()> {
 }
 
 /// Downloads in progress and folder bookkeeping, which the library never shows.
+/// A download name only counts for a file that is there: a folder called
+/// `Band.part`, or one moved away, still changes what the library holds.
 fn ignored(path: &std::path::Path) -> bool {
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_ascii_lowercase();
-    [".tmp", ".part", ".crdownload"].iter().any(|ext| name.ends_with(ext)) || name == "desktop.ini" || name == "thumbs.db"
+    let download = [".tmp", ".part", ".crdownload"].iter().any(|ext| name.ends_with(ext));
+    (download && path.is_file()) || name == "desktop.ini" || name == "thumbs.db"
 }
+
+/// How often folders that could not be watched are tried again.
+const RETRY: Duration = Duration::from_secs(30);
 
 async fn watch(roots: Vec<PathBuf>, mut out: mpsc::Sender<()>) {
     let (tx, mut changes) = mpsc::unbounded::<()>();
@@ -51,19 +57,35 @@ async fn watch(roots: Vec<PathBuf>, mut out: mpsc::Sender<()>) {
             return;
         }
     };
+    let mut unwatched = Vec::new();
     for root in &roots {
         if let Err(e) = watcher.watch(root, RecursiveMode::Recursive) {
-            tracing::warn!("{} is not watched: {e}", root.display());
+            tracing::warn!("{} is not watched yet: {e}", root.display());
+            unwatched.push(root.clone());
         }
     }
     loop {
-        // the first change of a burst starts the wait
-        if changes.next().await.is_none() {
-            return;
+        // the first change of a burst starts the wait; a folder that was missing
+        // (a drive not plugged in) is tried again meanwhile, and read once it is there
+        let next = if unwatched.is_empty() { Ok(changes.next().await) } else { tokio::time::timeout(RETRY, changes.next()).await };
+        match next {
+            Ok(None) => return,
+            Ok(Some(())) => {}
+            Err(_) => {
+                let before = unwatched.len();
+                unwatched.retain(|root| watcher.watch(root, RecursiveMode::Recursive).is_err());
+                if unwatched.len() == before {
+                    continue;
+                }
+            }
         }
         let started = Instant::now();
         loop {
             let left = LONGEST.saturating_sub(started.elapsed());
+            // a steady stream of changes still ends at the longest wait
+            if left.is_zero() {
+                break;
+            }
             match tokio::time::timeout(QUIET.min(left), changes.next()).await {
                 Ok(Some(())) => {}
                 Ok(None) => return,

@@ -606,8 +606,12 @@ unsafe extern "C" fn wake_cb(d: *mut c_void) {
 fn engine_log(prefix: &str, level: &str, text: &str) {
     use std::io::Write;
     let path = crate::engine::config_dir().join("mpv.log");
-    if std::fs::metadata(&path).is_ok_and(|m| m.len() > 1 << 20) {
-        let _ = std::fs::remove_file(&path);
+    if std::fs::metadata(&path).is_ok_and(|m| m.len() > 1 << 20)
+        && std::fs::remove_file(&path).is_err()
+        // a folder that cannot lose the file may still let it be emptied; if not, stop writing
+        && std::fs::OpenOptions::new().write(true).truncate(true).open(&path).is_err()
+    {
+        return;
     }
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);

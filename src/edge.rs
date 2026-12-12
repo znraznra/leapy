@@ -9,7 +9,7 @@ use cosmic::iced::window::Direction;
 use windows_sys::Win32::Foundation::{POINT, RECT};
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
-use windows_sys::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetWindowRect, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos};
+use windows_sys::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetSystemMetrics, GetWindowRect, SM_SWAPBUTTON, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos};
 
 /// A resize in progress: which side moves, where the pointer and the window were when it began.
 #[derive(Clone, Copy)]
@@ -41,8 +41,10 @@ pub fn start(direction: Direction, least: Size) -> Option<Drag> {
 
 /// Moves the window's edge to follow the pointer. False once the button is let go.
 pub fn follow(drag: &Drag) -> bool {
-    // SAFETY: reads the state of the left button; takes no pointers.
-    let down = unsafe { GetAsyncKeyState(0x01) } as u16 & 0x8000 != 0;
+    // the primary button, which is the right one when the buttons are swapped
+    // SAFETY: both calls only read state and take no pointers.
+    let swapped = unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0;
+    let down = unsafe { GetAsyncKeyState(if swapped { 0x02 } else { 0x01 }) } as u16 & 0x8000 != 0;
     if !down {
         return false;
     }

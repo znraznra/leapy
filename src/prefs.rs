@@ -102,7 +102,8 @@ pub(super) enum Msg {
     /// Write the ticked types as the defaults.
     FormatsApply,
     /// How writing them went.
-    FormatsApplied(Result<(), String>),
+    /// Apply finished; `true` when the applied selection held no type.
+    FormatsApplied(bool, Result<(), String>),
 }
 
 /// What the Settings pages and the resume positions need to remember.
@@ -720,16 +721,18 @@ impl App {
                 }
                 self.prefs.applying = true;
                 let chosen = self.settings.file_types.clone();
+                let none = chosen.is_empty();
                 self.prefs.formats_status = Some(FORMATS_APPLYING.into());
                 return Task::future(async move {
                     let result = tokio::task::spawn_blocking(move || crate::formats::apply(&chosen)).await.unwrap_or_else(|e| Err(e.to_string()));
-                    cosmic::Action::App(Message::Pref(Msg::FormatsApplied(result)))
+                    cosmic::Action::App(Message::Pref(Msg::FormatsApplied(none, result)))
                 });
             }
-            Msg::FormatsApplied(result) => {
+            Msg::FormatsApplied(none, result) => {
                 self.prefs.applying = false;
+                // the message speaks of what was applied, not of a later change to the ticks
                 self.prefs.formats_status = Some(match result {
-                    Ok(()) => formats_applied(self.settings.file_types.is_empty()),
+                    Ok(()) => formats_applied(none),
                     Err(why) => why,
                 });
             }

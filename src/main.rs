@@ -702,6 +702,8 @@ enum Message {
     QueueRead(Vec<(String, tags::Tags)>),
     /// Files or addresses dropped on the window, with where across they landed.
     Dropped(f32, Vec<u8>),
+    /// The files dropped on the window one by one have all arrived.
+    DropsLanded,
     /// Files a second launch handed over: the running window plays them.
     Forwarded(Vec<String>),
     /// A press outside the output device list.
@@ -800,6 +802,8 @@ struct App {
     hover_item: Option<(String, std::sync::Arc<Vec<Item>>)>,
     track_drag: Option<TrackDrag>,
     cursor: Point,
+    /// Files dropped on the window, gathered until the last one has arrived.
+    drops: Vec<String>,
     queue_hover: bool,
     /// What the queue shows for each file, by path: title, artist and length in
     /// seconds. Taken from the library, or read once from a file outside it.
@@ -1668,6 +1672,10 @@ impl App {
 
     fn set_fullscreen(&mut self, on: bool) -> Task<Message> {
         let on = on && self.video_on;
+        // full screen shows the picture, so it is no longer put aside for the list
+        if on {
+            self.video_hidden = false;
+        }
         if self.fullscreen == on {
             return Task::none();
         }
@@ -1762,6 +1770,8 @@ impl App {
                         // time, so the switch is not a jump. The minimum is lowered meanwhile,
                         // so the steps are not held back; the end puts the usual limits back.
                         if !self.mini {
+                            // a switch to mini still stepping down is called off
+                            self.anim = None;
                             // Going to the full player is immediate: `PlaceWindow` gives the window its
                             // size and place in one call, with no hide, fade or steps in between.
                             // Windows shows a grown window before the app can draw into it, so the
@@ -2688,12 +2698,14 @@ impl App {
             return true;
         }
         // not playing yet: they join what this copy was started with
+        // playlists are opened into their entries first, as later on
         if !self.begun {
-            self.start.extend_from_slice(targets);
+            self.start.extend(expand_playlists(targets.to_vec()));
             return true;
         }
         let now = std::time::Instant::now();
-        let together = self.opened_at.replace(now).is_some_and(|at| now.duration_since(at) < OPENED_TOGETHER);
+        // only while something plays: when stopped, the new files start instead
+        let together = self.opened_at.replace(now).is_some_and(|at| now.duration_since(at) < OPENED_TOGETHER) && self.playing.is_some();
         if together {
             let items = items_for_targets(expand_playlists(targets.to_vec()));
             if !items.is_empty() {
@@ -2706,7 +2718,11 @@ impl App {
     /// Plays what was dropped on the window, or adds it to the queue when it
     /// landed on the queue.
     fn dropped(&mut self, x: f32, data: &[u8]) {
-        let items = items_for_targets(dropped_targets(data));
+        self.drop_targets(x, dropped_targets(data));
+    }
+
+    fn drop_targets(&mut self, x: f32, targets: Vec<String>) {
+        let items = items_for_targets(targets);
         if items.is_empty() {
             self.notice = Some("Nothing that was dropped can be played.".into());
         } else if self.queue_on_screen() && x >= self.window_width - self.queue_width() {
@@ -2979,6 +2995,10 @@ impl App {
             Message::OpenSource(at) => self.open_source(at),
             Message::PlayRecent(path) => self.play_recent(&path),
             Message::Dropped(x, data) => self.dropped(x, &data),
+            Message::DropsLanded => {
+                let targets = std::mem::take(&mut self.drops);
+                self.drop_targets(self.cursor.x, targets);
+            }
             Message::Forwarded(targets) => {
                 self.forwarded(targets);
                 // the window system may only flash it, as it decides who is in front
@@ -3200,6 +3220,18 @@ impl App {
             Message::WindowEvent(id, cosmic::iced::window::Event::Moved(at)) if self.core.main_window_id() == Some(id) && at.x > -10_000.0 && at.y > -10_000.0 => {
                 // Windows reports a minimised window at a far-off place; that is not a place to keep.
                 self.window_at = Some(at);
+            }
+            // The window system hands over dropped files one event each; those that come
+            // together are one drop, played or queued by where the pointer let go.
+            Message::WindowEvent(id, cosmic::iced::window::Event::FileDropped(path)) if self.core.main_window_id() == Some(id) => {
+                let first = self.drops.is_empty();
+                self.drops.push(path.to_string_lossy().into_owned());
+                if first {
+                    return Task::future(async {
+                        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+                        cosmic::Action::App(Message::DropsLanded)
+                    });
+                }
             }
             Message::WindowEvent(..) => {}
             Message::PlaceWindow(id, at, size, monitor) => {
@@ -3500,12 +3532,17 @@ impl App {
                 // Tags and pictures are asked for every time: unchanged files come
                 // from the cache, and an earlier answer may have been dropped
                 // as out of date when this scan began.
+                // a newer scan is already due: it reads tags and pictures itself,
+                // so this one's would only be thrown away
+                if std::mem::take(&mut self.rescan_due) {
+                    if !unchanged {
+                        self.set_tracks(t);
+                    }
+                    return self.start_scan();
+                }
                 let next = self.enrich(&t);
                 if !unchanged {
                     self.set_tracks(t);
-                }
-                if std::mem::take(&mut self.rescan_due) {
-                    return Task::batch([next, self.start_scan()]);
                 }
                 return next;
             }
@@ -3724,6 +3761,7 @@ impl cosmic::Application for App {
             hover_item: None,
             track_drag: None,
             cursor: Point::ORIGIN,
+            drops: Vec::new(),
             queue_hover: false,
             queue_info: std::collections::HashMap::new(),
             hide_video_queue: false,
@@ -3954,6 +3992,11 @@ impl cosmic::Application for App {
         // full screen is only for the picture, and leaving it keeps the small windows in sight
         if self.fullscreen && (!self.video_on || self.ask.is_some() || self.adding.is_some() || self.panel.is_some()) {
             task = Task::batch([task, self.set_fullscreen(false)]);
+        }
+        // A picture nobody sees is not drawn: the engine skips frames while the size is
+        // zero and owes one, which it draws once the view gives the size again.
+        if !self.picture_on_screen() {
+            self.video_size.store(video::pack_size(0, 0), std::sync::atomic::Ordering::Relaxed);
         }
         mpris::publish(self.mpris_state());
         task
@@ -4406,7 +4449,13 @@ fn main() -> cosmic::iced::Result {
     #[cfg(windows)]
     let running = another_instance_running();
     #[cfg(unix)]
-    let running = !handover::claim();
+    let running = match handover::claim() {
+        Ok(first) => !first,
+        Err(why) => {
+            eprintln!("Leapy could not tell whether it is already running ({why}), so it did not start.");
+            return Ok(());
+        }
+    };
     if running {
         if !handover::send(&launch_files()) {
             eprintln!("Leapy is already running, and did not take the files.");

@@ -60,12 +60,15 @@ fn address(name: &CStr) -> *mut c_void {
     if !matches!(found as isize, -1..=3) {
         return found;
     }
-    let dll: Vec<u16> = "opengl32.dll\0".encode_utf16().collect();
-    // SAFETY: both names are NUL-terminated.
-    unsafe {
-        let library: HMODULE = LoadLibraryW(dll.as_ptr());
-        GetProcAddress(library, name.as_ptr().cast()).map_or(null_mut(), |f| f as usize as *mut c_void)
-    }
+    // loaded once and kept, so the library's count does not grow with every restart
+    static OPENGL32: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    let library = *OPENGL32.get_or_init(|| {
+        let dll: Vec<u16> = "opengl32.dll\0".encode_utf16().collect();
+        // SAFETY: the name is NUL-terminated.
+        unsafe { LoadLibraryW(dll.as_ptr()) as usize }
+    }) as HMODULE;
+    // SAFETY: the name is NUL-terminated; the library is never freed.
+    unsafe { GetProcAddress(library, name.as_ptr().cast()).map_or(null_mut(), |f| f as usize as *mut c_void) }
 }
 
 unsafe extern "C" fn proc_address(_ctx: *mut c_void, name: *const c_char) -> *mut c_void {
@@ -322,12 +325,13 @@ impl Direct {
         let copied = unsafe {
             (self.gl.glBindBuffer)(GL_PIXEL_PACK_BUFFER, back.buffer);
             let mapped = (self.gl.glMapBufferRange)(GL_PIXEL_PACK_BUFFER, 0, (count * 4) as isize, GL_MAP_READ_BIT);
-            if !mapped.is_null() {
+            // a false unmap means the driver lost the data while it was mapped
+            let intact = !mapped.is_null() && {
                 std::ptr::copy_nonoverlapping(mapped.cast::<u32>(), pixels.as_mut_ptr(), count);
-                (self.gl.glUnmapBuffer)(GL_PIXEL_PACK_BUFFER);
-            }
+                (self.gl.glUnmapBuffer)(GL_PIXEL_PACK_BUFFER) != 0
+            };
             (self.gl.glBindBuffer)(GL_PIXEL_PACK_BUFFER, 0);
-            !mapped.is_null()
+            intact
         };
         self.forget();
         if !copied {

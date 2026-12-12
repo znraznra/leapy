@@ -207,7 +207,12 @@ fn update<A: Application>(shell: &mut Shell<A>, message: Message<A::Message>) ->
             window::close(id)
         }
         Message::ThemeChanged(mode) => {
-            theme::set_dark(mode != iced::theme::Mode::Light);
+            // no stated mode leaves the one already known (on Linux, the portal's)
+            match mode {
+                iced::theme::Mode::Light => theme::set_dark(false),
+                iced::theme::Mode::Dark => theme::set_dark(true),
+                iced::theme::Mode::None => {}
+            }
             iced::Task::none()
         }
     }
@@ -265,7 +270,9 @@ pub fn run<A: Application>(settings: Settings, flags: A::Flags) -> iced::Result 
         let (id, open) = window::open(window);
         app.core_mut().set_main_window_id(id);
         let shell = Shell { app };
-        let start = iced::Task::batch([open.map(Message::MainOpened), map_task(task)]);
+        // the system's mode at start: the change subscription only reports changes
+        let mode = if cfg!(windows) { iced::system::theme().map(Message::ThemeChanged) } else { iced::Task::none() };
+        let start = iced::Task::batch([open.map(Message::MainOpened), map_task(task), mode]);
         (shell, start)
     };
 

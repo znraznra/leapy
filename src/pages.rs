@@ -243,6 +243,8 @@ impl App {
         self.confirm_delete = None;
         self.prefs.capturing = None;
         self.section = section;
+        // the row under the pointer is gone; the next pointer move finds the new one
+        self.hover_item = None;
     }
 
     pub(super) fn open_page(&mut self, page: Page) {
@@ -424,7 +426,9 @@ impl App {
     fn album_card<'a>(&'a self, album: &'a Album, scope: &str) -> Element<'a, Message> {
         let sub = if album.artist.is_empty() { plural(album.tracks.len(), "song") } else { album.artist.clone() };
         let page = Page::Album(album.key.clone());
-        let key = format!("album:{scope}:{}:{}:{}", album.key.name, album.key.artist, album.key.folder.display());
+        // quoted as a list, so a ':' inside a name cannot make two albums one key
+        let fields = serde_json::to_string(&(&album.key.name, &album.key.artist, album.key.folder.display().to_string())).unwrap_or_default();
+        let key = format!("album:{scope}:{fields}");
         let chosen = self.picked.as_deref() == Some(key.as_str());
         let items = self.items_of(&album.tracks);
         let card = card_chosen(self.cover_of(&album.tracks), None, album.key.name.clone(), sub, Message::PickOpen(key.clone(), page.clone()), Message::CardMenu(page), chosen);

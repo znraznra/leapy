@@ -2,8 +2,9 @@
 //! Linux: only one copy of the player runs, so a second launch passes its files
 //! to the first over a Unix socket and ends. Without this, opening a file while
 //! the player is running would do nothing. The socket lives in the user's own
-//! runtime folder (`XDG_RUNTIME_DIR`, readable by that user alone) and takes no
-//! network clients. Holding the socket is also what makes a copy the first one.
+//! runtime folder (`XDG_RUNTIME_DIR`, readable by that user alone, or the
+//! player's own cache folder without one) and takes no
+//! network clients. A lock file beside it decides which copy is the first one.
 
 use std::io::Write;
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -27,44 +28,50 @@ const PATIENCE: Duration = Duration::from_secs(10);
 
 /// The socket this copy listens on, once `claim` has made it.
 static CLAIMED: Mutex<Option<UnixListener>> = Mutex::new(None);
+/// The lock file this copy holds for as long as it runs.
+static HELD: Mutex<Option<std::fs::File>> = Mutex::new(None);
+
+/// The folder for the lock and the socket: the user's runtime folder, or the
+/// player's own cache folder when there is none.
+fn folder() -> Option<PathBuf> {
+    std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .filter(|d| d.is_absolute())
+        .or_else(|| dirs::cache_dir().map(|d| d.join("dev.lapinux.Leapy")))
+}
 
 fn socket_path() -> Option<PathBuf> {
-    let dir = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).filter(|d| d.is_absolute())?;
-    Some(dir.join("dev.lapinux.Leapy.sock"))
+    Some(folder()?.join("dev.lapinux.Leapy.sock"))
 }
 
-/// Takes the socket. False when another copy of the player already holds it.
-/// Without a runtime folder there is no way to tell, so the copy runs on its own.
-pub fn claim() -> bool {
-    let Some(path) = socket_path() else {
-        tracing::warn!("no runtime folder: a second launch cannot pass its files to this window");
-        return true;
-    };
-    claim_at(&path)
+/// Makes this copy the running one. `Ok(false)` when another copy already
+/// runs; an error when that cannot be told, so the launch stops rather than
+/// risk a second copy.
+pub fn claim() -> Result<bool, String> {
+    let dir = folder().ok_or("there is no runtime or cache folder")?;
+    claim_in(&dir)
 }
 
-fn claim_at(path: &std::path::Path) -> bool {
-    for _ in 0..2 {
-        match UnixListener::bind(path) {
-            Ok(listener) => {
-                let _ = listener.set_nonblocking(true);
-                *CLAIMED.lock().unwrap_or_else(|e| e.into_inner()) = Some(listener);
-                return true;
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
-                // a running copy answers; a socket left by a copy that crashed does not
-                if UnixStream::connect(path).is_ok() {
-                    return false;
-                }
-                let _ = std::fs::remove_file(path);
-            }
-            Err(e) => {
-                tracing::warn!("files opened from outside will not reach this window: {e}");
-                return true;
-            }
-        }
+/// A lock file serialises the launches: only the copy that holds it may clear
+/// a socket left by a crash and listen, so two launches never both win.
+fn claim_in(dir: &std::path::Path) -> Result<bool, String> {
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let lock_path = dir.join("dev.lapinux.Leapy.lock");
+    let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).mode(0o600).open(&lock_path).map_err(|e| format!("{}: {e}", lock_path.display()))?;
+    match lock.try_lock() {
+        Ok(()) => {}
+        Err(std::fs::TryLockError::WouldBlock) => return Ok(false),
+        Err(std::fs::TryLockError::Error(e)) => return Err(format!("{}: {e}", lock_path.display())),
     }
-    true
+    // this copy holds the lock, so whatever socket is there belongs to no one
+    let path = dir.join("dev.lapinux.Leapy.sock");
+    let _ = std::fs::remove_file(&path);
+    let listener = UnixListener::bind(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let _ = listener.set_nonblocking(true);
+    *CLAIMED.lock().unwrap_or_else(|e| e.into_inner()) = Some(listener);
+    *HELD.lock().unwrap_or_else(|e| e.into_inner()) = Some(lock);
+    Ok(true)
 }
 
 /// Passes this launch's files to the running copy. An empty list only asks it to
@@ -77,6 +84,29 @@ pub fn send(files: &[String]) -> bool {
 }
 
 fn send_to(path: &std::path::Path, files: &[String]) -> bool {
+    // A long list goes over in parts that each fit the running copy's limit; parts
+    // that arrive close together are joined again there. An empty list is one part.
+    let mut parts: Vec<&[String]> = Vec::new();
+    let mut start = 0;
+    let mut size = 2;
+    for (i, file) in files.iter().enumerate() {
+        let one = serde_json::to_vec(file).map_or(usize::MAX, |b| b.len() + 1);
+        if one as u64 + 2 > MOST {
+            eprintln!("A name is too long to pass to the running copy: {file}");
+            return false;
+        }
+        if (size + one) as u64 > MOST {
+            parts.push(&files[start..i]);
+            start = i;
+            size = 2;
+        }
+        size += one;
+    }
+    parts.push(&files[start..]);
+    parts.into_iter().all(|part| send_part(path, part))
+}
+
+fn send_part(path: &std::path::Path, files: &[String]) -> bool {
     let Ok(message) = serde_json::to_vec(files) else { return false };
     let until = Instant::now() + PATIENCE;
     loop {
@@ -112,15 +142,13 @@ async fn listen(listener: tokio::net::UnixListener, mut out: mpsc::Sender<Vec<St
                 tracing::warn!("no longer listening for opened files");
                 return;
             };
-            let tx = tx.clone();
-            tokio::spawn(async move {
-                let mut message = Vec::new();
-                // the sender closing its end can read as an error, with all of it here
-                let _ = tokio::time::timeout(PATIENCE, client.take(MOST).read_to_end(&mut message)).await;
-                if let Ok(files) = serde_json::from_slice(&message) {
-                    let _ = tx.send(files);
-                }
-            });
+            // read one launch at a time, so the parts of a long list keep their order
+            let mut message = Vec::new();
+            // the sender closing its end can read as an error, with all of it here
+            let _ = tokio::time::timeout(PATIENCE, client.take(MOST).read_to_end(&mut message)).await;
+            if let Ok(files) = serde_json::from_slice(&message) {
+                let _ = tx.send(files);
+            }
         }
     };
     let deliver = async move {
@@ -169,17 +197,37 @@ mod tests {
         let _ = std::fs::remove_file(&path);
     }
 
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_list_longer_than_one_message_arrives_whole() {
+        let path = test_socket("long");
+        let _ = std::fs::remove_file(&path);
+        let listener = tokio::net::UnixListener::bind(&path).unwrap();
+        let (out, mut lists) = mpsc::channel(4);
+        let server = tokio::spawn(listen(listener, out));
+        let files: Vec<String> = (0..2000).map(|i| format!("/music/{}/{i:05}.mp3", "a".repeat(120))).collect();
+        let sent = files.clone();
+        let path2 = path.clone();
+        assert!(tokio::task::spawn_blocking(move || send_to(&path2, &sent)).await.unwrap());
+        let got = tokio::time::timeout(PATIENCE, lists.next()).await.unwrap().unwrap();
+        assert_eq!(got, files);
+        server.abort();
+        let _ = std::fs::remove_file(&path);
+    }
+
     #[test]
-    fn the_second_copy_does_not_take_the_socket_and_a_stale_one_is_replaced() {
-        let path = test_socket("claim");
-        let _ = std::fs::remove_file(&path);
-        assert!(claim_at(&path));
-        // the first copy is listening: a second one is told so
-        assert!(!claim_at(&path));
-        // a copy that crashed leaves the file behind with nobody listening
+    fn only_the_lock_holder_runs_and_a_stale_socket_is_replaced() {
+        let dir = std::env::temp_dir().join(format!("leapy-claim-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        // a socket file left behind by a copy that crashed
+        std::fs::create_dir_all(&dir).unwrap();
+        drop(UnixListener::bind(dir.join("dev.lapinux.Leapy.sock")).unwrap());
+        assert_eq!(claim_in(&dir), Ok(true));
+        assert!(UnixStream::connect(dir.join("dev.lapinux.Leapy.sock")).is_ok());
+        // a second launch finds the lock taken (a new handle to the file, as another process has)
+        let other = std::fs::OpenOptions::new().write(true).open(dir.join("dev.lapinux.Leapy.lock")).unwrap();
+        assert!(matches!(other.try_lock(), Err(std::fs::TryLockError::WouldBlock)));
         drop(CLAIMED.lock().unwrap().take());
-        assert!(claim_at(&path));
-        drop(CLAIMED.lock().unwrap().take());
-        let _ = std::fs::remove_file(&path);
+        drop(HELD.lock().unwrap().take());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -238,9 +238,15 @@ fn read_in_process(path: &Path) -> Option<Tags> {
         fill(&mut tags.album_artist, text(ItemKey::AlbumArtist));
         fill(&mut tags.genre, text(ItemKey::Genre));
         fill(&mut tags.composer, text(ItemKey::Composer));
-        fill(&mut tags.date, text(ItemKey::RecordingDate));
         fill(&mut tags.disc, text(ItemKey::DiscNumber));
         fill(&mut tags.track, text(ItemKey::TrackNumber));
+    }
+    // The year an album first came out, from any of the file's tags, before the
+    // date of this recording (a Vorbis ORIGINALDATE before its DATE).
+    for key in [ItemKey::OriginalReleaseDate, ItemKey::RecordingDate] {
+        for tag in file.tags() {
+            fill(&mut tags.date, tag.get_string(key).map(|s| s.trim().to_string()).unwrap_or_default());
+        }
     }
     // Same rule as parse_tags: with no artist, the album artist stands in.
     if tags.artist.is_empty() {
@@ -275,12 +281,14 @@ fn save_cache(map: &HashMap<String, Entry>) {
     if std::fs::create_dir_all(&dir).is_err() {
         return;
     }
-    let tmp = dir.join("tags.json.tmp");
+    // each writer has a file of its own, moved in place whole
+    let tmp = dir.join(format!("tags.json.{}.{}.tmp", std::process::id(), unique()));
     if let Ok(s) = serde_json::to_string(map) {
-        if std::fs::write(&tmp, s).is_ok() {
-            let _ = std::fs::rename(&tmp, cache_path());
+        if std::fs::write(&tmp, s).is_ok() && std::fs::rename(&tmp, cache_path()).is_ok() {
+            return;
         }
     }
+    let _ = std::fs::remove_file(&tmp);
 }
 
 /// Fills in names and the rest of what the pages show from the files' own tags. A tag that is
@@ -400,11 +408,42 @@ pub fn folder_image(dir: &Path) -> Option<PathBuf> {
 /// picture (or it cannot be read).
 fn scale(src: &Path, out: &Path) -> Option<bool> {
     let is_image = src.extension().and_then(|e| e.to_str()).is_some_and(|e| IMAGE_EXTS.contains(&e.to_ascii_lowercase().as_str()));
-    let bytes = if is_image { std::fs::read(src).ok() } else { embedded_picture(src) };
-    let Some(bytes) = bytes else { return Some(false) };
-    let Ok(picture) = image::load_from_memory(&bytes) else { return Some(false) };
+    let bytes = if is_image { read_at_most(src, MOST_PICTURE_BYTES) } else { embedded_picture(src) };
+    let Some(bytes) = bytes.filter(|b| b.len() as u64 <= MOST_PICTURE_BYTES) else { return Some(false) };
+    let Some(picture) = decode(&bytes) else { return Some(false) };
     let small = picture.thumbnail(COVER_SIDE, COVER_SIDE);
-    Some(small.save_with_format(out, image::ImageFormat::Png).is_ok())
+    // written beside the cover and moved in place, so two scans never write one file together
+    let tmp = out.with_extension(format!("{}.{}.tmp", std::process::id(), unique()));
+    let saved = small.save_with_format(&tmp, image::ImageFormat::Png).is_ok() && std::fs::rename(&tmp, out).is_ok();
+    let _ = std::fs::remove_file(&tmp);
+    Some(saved)
+}
+
+/// The largest picture file read for a cover; larger ones are passed over.
+const MOST_PICTURE_BYTES: u64 = 32 * 1024 * 1024;
+/// The most memory one decoded picture may take.
+const MOST_DECODED_BYTES: u64 = 256 * 1024 * 1024;
+
+/// The file's bytes, or `None` when it is larger than `most`.
+fn read_at_most(path: &Path, most: u64) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path).ok()?.take(most + 1).read_to_end(&mut bytes).ok()?;
+    (bytes.len() as u64 <= most).then_some(bytes)
+}
+
+fn decode(bytes: &[u8]) -> Option<image::DynamicImage> {
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?;
+    let mut limits = image::Limits::default();
+    limits.max_alloc = Some(MOST_DECODED_BYTES);
+    reader.limits(limits);
+    reader.decode().ok()
+}
+
+/// A number no other temporary file of this process has.
+fn unique() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 /// The front cover embedded in an audio file, or its first picture, as read by lofty.

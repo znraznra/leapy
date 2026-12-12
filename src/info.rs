@@ -108,7 +108,9 @@ fn probe_json(path: &Path) -> Result<Value, String> {
     if h.is_null() {
         return Err(ffi::load_error().unwrap_or_else(|| "libmpv could not start.".into()));
     }
-    let options = [("config", "no"), ("vo", "null"), ("ao", "null"), ("idle", "yes"), ("pause", "yes"), ("hwdec", "no"), ("osc", "no"), ("terminal", "no"), ("load-scripts", "no"), ("input-default-bindings", "no")];
+    let options = [("config", "no"), ("vo", "null"), ("ao", "null"), ("idle", "yes"), ("pause", "yes"), ("hwdec", "no"), ("osc", "no"), ("terminal", "no"), ("load-scripts", "no"), ("input-default-bindings", "no"),
+        // only the file itself is read: nothing it points to, and nothing over the network
+        ("access-references", "no"), ("ytdl", "no"), ("demuxer-lavf-o", "protocol_whitelist=[file]")];
     for (k, v) in options {
         let (k, v) = (CString::new(k).unwrap_or_default(), CString::new(v).unwrap_or_default());
         // SAFETY: valid C strings, handle not yet initialised.
@@ -186,6 +188,8 @@ fn streams_from(tracks: &Value) -> Vec<Value> {
             Some(json!({
                 "codec_type": kind,
                 "codec_name": t["codec"],
+                // libmpv 0.37 and later name the codec's profile (High, Main 10, LC)
+                "profile": t["codec-profile"],
                 "width": t["demux-w"],
                 "height": t["demux-h"],
                 "avg_frame_rate": frame_rate,
@@ -449,8 +453,26 @@ fn read_properties(path: &Path) -> Result<Vec<(String, String)>, String> {
     if !meta.is_file() {
         return Err("Only files have details to show.".to_string());
     }
+    if is_playlist(path) {
+        return Err("A playlist has no media details of its own.".to_string());
+    }
     let json = probe_json(path)?;
     Ok(properties(path, meta.len(), &json))
+}
+
+/// A playlist names other files and addresses, which reading it for details
+/// would open: known by its ending or by how a text playlist begins.
+fn is_playlist(path: &Path) -> bool {
+    use std::io::Read;
+    let ending = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
+    if ending.is_some_and(|e| matches!(e.as_str(), "m3u" | "m3u8" | "pls" | "xspf" | "asx" | "wpl" | "cue" | "txt")) {
+        return true;
+    }
+    let mut start = [0u8; 16];
+    let read = std::fs::File::open(path).and_then(|mut f| f.read(&mut start)).unwrap_or(0);
+    let start = String::from_utf8_lossy(&start[..read]);
+    let start = start.trim_start_matches('\u{feff}').trim_start();
+    start.starts_with("#EXTM3U") || start.to_ascii_lowercase().starts_with("[playlist]")
 }
 
 fn read_fields(path: &Path) -> Result<Fields, String> {
@@ -643,9 +665,11 @@ pub fn write_tags(path: &Path, changes: &[(Field, String)], cover: &Cover) -> Re
     if after.len() != before.len() || after.modified().ok() != before.modified().ok() {
         return Err("The file changed while it was being saved, so it was left alone.".to_string());
     }
-    std::fs::set_permissions(&temp.0, before.permissions()).map_err(|_| failed())?;
-    // Flushing to disk needs write access on Windows, so the copy is opened for writing.
-    std::fs::OpenOptions::new().write(true).open(&temp.0).and_then(|f| f.sync_all()).map_err(|_| failed())?;
+    // Flushing to disk needs write access on Windows, so the copy is opened for writing
+    // before it takes the original's permissions, which may not let its owner write.
+    let copy = std::fs::OpenOptions::new().write(true).open(&temp.0).map_err(|_| failed())?;
+    copy.set_permissions(before.permissions()).and_then(|()| copy.sync_all()).map_err(|_| failed())?;
+    drop(copy);
     std::fs::rename(&temp.0, &real).map_err(|_| failed())
 }
 

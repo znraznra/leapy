@@ -264,17 +264,35 @@ fn library_names() -> Vec<String> {
     found
 }
 
-/// The first libmpv that loads, or every name that was tried.
-fn open() -> Result<Library, Vec<String>> {
+/// The client API major version these bindings are written for (mpv 0.35 on).
+const API_MAJOR: u64 = 2;
+
+/// The first libmpv that loads, speaks client API 2 and has every function the
+/// player calls; or, for each name tried, why it was passed over.
+fn open() -> Result<Api, Vec<String>> {
     let mut tried = Vec::new();
     for name in library_names() {
         // SAFETY: loading a library runs its initialisers, as with any shared library the player uses.
-        match unsafe { Library::new(&name) } {
-            Ok(library) => return Ok(library),
-            Err(_) => tried.push(name),
+        let library = match unsafe { Library::new(&name) } {
+            Ok(library) => library,
+            Err(_) => {
+                tried.push(name);
+                continue;
+            }
+        };
+        match api_major(&library).and_then(|major| if major == API_MAJOR { bind(library) } else { Err(format!("client API {major}, not {API_MAJOR}")) }) {
+            Ok(api) => return Ok(api),
+            Err(why) => tried.push(format!("{name} ({why})")),
         }
     }
     Err(tried)
+}
+
+/// The library's client API major version, before any other function is used.
+fn api_major(library: &Library) -> Result<u64, String> {
+    let version: unsafe extern "C" fn() -> std::ffi::c_ulong = symbol(library, "mpv_client_api_version")?;
+    // SAFETY: takes no arguments and only returns a number.
+    Ok(u64::from(unsafe { version() }) >> 16)
 }
 
 /// The Windows libmpv needs the Vulkan loader, which usually arrives with the
@@ -296,16 +314,12 @@ fn load_spare_vulkan() -> bool {
 
 fn load() -> Result<Api, String> {
     #[cfg_attr(not(windows), allow(unused_mut))]
-    let mut library = open();
+    let mut found = open();
     #[cfg(windows)]
-    if library.is_err() && load_spare_vulkan() {
-        library = open();
+    if found.is_err() && load_spare_vulkan() {
+        found = open();
     }
-    let tried = match library {
-        Ok(library) => return bind(library),
-        Err(tried) => tried,
-    };
-    Err(format!("libmpv (libmpv-2.dll on Windows) was not found, so video and music cannot play. Put it next to the program. Looked in: {}", tried.join(", ")))
+    found.map_err(|tried| format!("libmpv (libmpv-2.dll on Windows) was not found, so video and music cannot play. Put it next to the program. Looked in: {}", tried.join(", ")))
 }
 
 fn symbol<T: Copy>(library: &Library, name: &str) -> Result<T, String> {

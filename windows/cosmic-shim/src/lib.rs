@@ -84,7 +84,7 @@ pub mod iced {
 
         pub mod dnd {
             /// The actions a drag and drop can take. Only the shape is kept:
-            /// files dropped on Windows arrive through the window's own events.
+            /// files dropped on the window arrive through its own events (`FileDropped`).
             #[derive(Debug, Clone, Copy, PartialEq, Eq)]
             pub enum DndAction {
                 None,
