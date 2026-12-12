@@ -6,6 +6,7 @@
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
 
+use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetVolumePathNameW};
 use windows_sys::Win32::UI::Shell::{FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FOF_WANTNUKEWARNING, SHFILEOPSTRUCTW, SHFileOperationW};
 
 /// Moves a file on this computer to the Recycle Bin.
@@ -22,6 +23,11 @@ pub fn move_to_trash(file: &Path) -> Result<(), String> {
     if !file.is_file() {
         return Err("the file is not there".into());
     }
+    // USB sticks, memory cards and network shares have no Recycle Bin, and the
+    // shell would erase the file there, so such a file is left where it is.
+    if !on_fixed_drive(&from) {
+        return Err("this drive has no Recycle Bin, so the file was left where it is".into());
+    }
     // The shell reads the path as a list that ends with two NUL characters.
     let mut from = from;
     from.push(0);
@@ -31,8 +37,8 @@ pub fn move_to_trash(file: &Path) -> Result<(), String> {
         wFunc: FO_DELETE,
         pFrom: from.as_ptr(),
         pTo: std::ptr::null(),
-        // Where there is no Recycle Bin (some USB drives, network shares) the shell
-        // would erase the file; the warning lets the person say no instead.
+        // A fixed drive can still have its Recycle Bin turned off; then Windows
+        // asks the person in its own window before erasing the file.
         fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI | FOF_WANTNUKEWARNING) as u16,
         fAnyOperationsAborted: 0,
         hNameMappings: std::ptr::null_mut(),
@@ -51,4 +57,16 @@ pub fn move_to_trash(file: &Path) -> Result<(), String> {
         return Err("Windows did not move the file to the Recycle Bin".into());
     }
     Ok(())
+}
+
+/// Whether the path lies on a fixed drive, the only kind that keeps a Recycle Bin.
+fn on_fixed_drive(path: &[u16]) -> bool {
+    const DRIVE_FIXED: u32 = 3;
+    let mut name = path.to_vec();
+    name.push(0);
+    let mut root = vec![0u16; name.len() + 2];
+    // SAFETY: `name` is NUL-terminated and `root` is as long as the length passed.
+    let found = unsafe { GetVolumePathNameW(name.as_ptr(), root.as_mut_ptr(), root.len() as u32) };
+    // SAFETY: on success `root` holds a NUL-terminated volume path.
+    found != 0 && unsafe { GetDriveTypeW(root.as_ptr()) } == DRIVE_FIXED
 }
