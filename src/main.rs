@@ -3247,6 +3247,11 @@ impl App {
             }
             Message::WindowEvent(..) => {}
             Message::PlaceWindow(id, at, size, monitor) => {
+                // A place asked for by the other mode, still on its way after a quick
+                // switch back, is dropped: it would undo the switch.
+                if (size == MINI_SIZE) != self.mini {
+                    return Task::none();
+                }
                 // The place this mode last had, or where the window is now, kept on the monitor.
                 // On Windows this also gives the window its size, in the same call.
                 let Some(at) = at.or(self.window_at) else {
