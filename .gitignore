@@ -6,3 +6,5 @@ packaging/arch/pkg/
 
 # Local Windows release bundle (binaries, not committed)
 /dist/
+# the mpv source makepkg clones
+packaging/arch/mpv-*/
