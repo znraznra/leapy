@@ -806,6 +806,8 @@ struct App {
     drops: Vec<String>,
     /// Where those files were let go, as near as the window system tells.
     drop_x: f32,
+    /// Whether a pointer move since the drop has already set `drop_x`.
+    drop_seen: bool,
     queue_hover: bool,
     /// What the queue shows for each file, by path: title, artist and length in
     /// seconds. Taken from the library, or read once from a file outside it.
@@ -2930,8 +2932,10 @@ impl App {
             Message::CursorAt(at) => {
                 self.pointer = at;
                 // the first move after a drop shows where it landed better than any before
-                if !self.drops.is_empty() {
+                // (only that first one: later moves are the pointer leaving again)
+                if !self.drops.is_empty() && !self.drop_seen {
                     self.drop_x = at.x;
+                    self.drop_seen = true;
                 }
             }
             Message::CardMenu(page) => {
@@ -3239,6 +3243,7 @@ impl App {
                     // reported during a drag from another program: its last place in the
                     // window, kept from now on, is where it came in.
                     self.drop_x = self.pointer.x;
+                    self.drop_seen = false;
                     return Task::future(async {
                         tokio::time::sleep(std::time::Duration::from_millis(150)).await;
                         cosmic::Action::App(Message::DropsLanded)
@@ -3780,6 +3785,7 @@ impl cosmic::Application for App {
             cursor: Point::ORIGIN,
             drops: Vec::new(),
             drop_x: 0.0,
+            drop_seen: false,
             queue_hover: false,
             queue_info: std::collections::HashMap::new(),
             hide_video_queue: false,
