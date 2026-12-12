@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Media Player
+Name=Leapy
 Comment=The video window the player opens when it cannot show video inside its own window
 Exec=leapy
 Icon=dev.lapinux.Leapy

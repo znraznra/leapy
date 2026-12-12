@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The installer for the Windows release. Build it with build-msi.ps1, which
+     lists the bundle's files into the "Bundle" group. Never change UpgradeCode:
+     it is how a newer installer replaces an older one. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="Leapy" Manufacturer="Lapin UX" Language="1033" Codepage="1252"
+           Version="$(var.Version)" UpgradeCode="15F9F4EF-F2F4-44BC-B23A-6803647A9504">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" Platform="x64" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Leapy is already installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Icon Id="LeapyIcon.ico" SourceFile="$(var.Root)\windows\app\rabbit.ico" />
+    <Property Id="ARPPRODUCTICON" Value="LeapyIcon.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/znraznra/Leapy" />
+
+    <Property Id="WIXUI_INSTALLDIR" Value="INSTALLDIR" />
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.LicenceRtf)" />
+    <UIRef Id="WixUI_InstallDir" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLDIR" Name="Leapy" />
+      </Directory>
+      <Directory Id="ProgramMenuFolder" />
+    </Directory>
+
+    <DirectoryRef Id="ProgramMenuFolder">
+      <Component Id="StartMenuShortcut" Guid="*" Win64="yes">
+        <Shortcut Id="LeapyShortcut" Name="Leapy" Target="[INSTALLDIR]leapy.exe"
+                  WorkingDirectory="INSTALLDIR" Icon="LeapyIcon.ico" />
+        <RegistryValue Root="HKCU" Key="Software\Lapin UX\Leapy" Name="StartMenuShortcut"
+                       Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+
+    <Feature Id="Leapy" Title="Leapy" Level="1">
+      <ComponentGroupRef Id="Bundle" />
+      <ComponentRef Id="StartMenuShortcut" />
+    </Feature>
+  </Product>
+</Wix>

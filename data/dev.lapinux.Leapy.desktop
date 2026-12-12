@@ -1,7 +1,7 @@
 [Desktop Entry]
 SingleMainWindow=true
 Type=Application
-Name=Media Player
+Name=Leapy
 Comment=Play music, radio and video, offline
 Exec=leapy %U
 Icon=dev.lapinux.Leapy

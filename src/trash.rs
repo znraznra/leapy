@@ -7,6 +7,8 @@
 //! goes to that drive's own Trash, as the freedesktop trash spec says, because
 //! a file cannot be renamed across drives.
 
+#![cfg(unix)]
+
 use std::io::Write;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};

@@ -1,0 +1,35 @@
+[package]
+name = "cosmic-shim"
+description = "Stand-in for the libcosmic API the player uses, on upstream iced"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+# The player's code says `cosmic::...` on every platform; this crate provides it.
+[lib]
+name = "cosmic"
+
+[dependencies]
+iced = { version = "=0.14.0", default-features = false, features = ["advanced", "image", "lazy", "svg", "tiny-skia", "wgpu", "tokio", "web-colors"] }
+url = "2.5.8"
+iced_core = "=0.14.0"
+iced_runtime = "=0.14.0"
+num-traits = "0.2"
+
+# File dialogs: the native ones on Windows, the desktop portal on Linux.
+[target.'cfg(windows)'.dependencies]
+rfd = { version = "0.16.0", default-features = false }
+
+[target.'cfg(unix)'.dependencies]
+zbus = { version = "5.13", default-features = false, features = ["tokio"] }
+futures = "0.3"
+tokio = { version = "1", default-features = false, features = ["rt"] }
+rfd = { version = "0.16.0", default-features = false, features = ["xdg-portal", "tokio"] }
+
+# Linux: the window system backends. Wayland is still a display server the
+# window opens on; only the Wayland-specific video and screen reader work is gone.
+[target.'cfg(unix)'.dependencies.iced]
+version = "=0.14.0"
+default-features = false
+features = ["x11", "wayland"]

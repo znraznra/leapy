@@ -56,18 +56,23 @@ impl Positions {
 mod tests {
     use super::*;
 
+    /// A file path that is absolute on this platform (`/v/...` is not, on Windows).
+    fn film() -> String {
+        std::env::temp_dir().join("v").join("film.mkv").to_string_lossy().into_owned()
+    }
+
     #[test]
     fn long_files_are_remembered() {
         let mut p = Positions::default();
-        assert!(p.note("/v/film.mkv", 120.4, 5000.0));
-        assert_eq!(p.get("/v/film.mkv"), Some(120.0));
-        assert!(!p.note("/v/film.mkv", 120.9, 5000.0));
+        assert!(p.note(&film(), 120.4, 5000.0));
+        assert_eq!(p.get(&film()), Some(120.0));
+        assert!(!p.note(&film(), 120.9, 5000.0));
         // the first seconds of a new play do not lose the stored place
-        assert!(!p.note("/v/film.mkv", 2.0, 5000.0));
-        assert_eq!(p.get("/v/film.mkv"), Some(120.0));
+        assert!(!p.note(&film(), 2.0, 5000.0));
+        assert_eq!(p.get(&film()), Some(120.0));
         // finishing forgets it
-        assert!(p.note("/v/film.mkv", 4990.0, 5000.0));
-        assert_eq!(p.get("/v/film.mkv"), None);
+        assert!(p.note(&film(), 4990.0, 5000.0));
+        assert_eq!(p.get(&film()), None);
     }
 
     #[test]
@@ -75,8 +80,8 @@ mod tests {
         let mut p = Positions::default();
         assert!(!p.note("/m/song.mp3", 100.0, 240.0));
         assert!(!p.note("https://example.org/film.mkv", 120.0, 5000.0));
-        assert!(!p.note("/v/film.mkv", f64::NAN, 5000.0));
-        assert!(!p.note("/v/film.mkv", 120.0, 0.0));
+        assert!(!p.note(&film(), f64::NAN, 5000.0));
+        assert!(!p.note(&film(), 120.0, 0.0));
     }
 
     #[test]
@@ -84,13 +89,13 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("lapin-mp-positions-{}", std::process::id()));
         let path = dir.join("positions.json");
         let mut p = Positions::default();
-        p.note("/v/film.mkv", 90.0, 700.0);
+        p.note(&film(), 90.0, 700.0);
         p.save(&path).unwrap();
-        assert_eq!(Positions::load(&path).get("/v/film.mkv"), Some(90.0));
+        assert_eq!(Positions::load(&path).get(&film()), Some(90.0));
         std::fs::write(&path, "not json").unwrap();
-        assert_eq!(Positions::load(&path).get("/v/film.mkv"), None);
+        assert_eq!(Positions::load(&path).get(&film()), None);
         p.clear();
-        assert_eq!(p.get("/v/film.mkv"), None);
+        assert_eq!(p.get(&film()), None);
         let _ = std::fs::remove_dir_all(dir);
     }
 }

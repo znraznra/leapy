@@ -1,10 +1,10 @@
-# Lapin Media Player. Build from a checkout:
+# Leapy. Build from a checkout:
 #
 #   cd packaging/arch && makepkg -s
 #
-# The player shares two crates with Lapin UX (pinned in Cargo.toml) and needs
-# the same patched libraries. The patches are taken from that same Lapin UX
-# commit in a private cargo home, so the revision in Cargo.toml is the only pin.
+# The player is built on iced, with the same stand-in crates as the Windows
+# build (`windows/`). It no longer uses libcosmic, Lapin UX's shared crates or
+# the library patches, so the build needs nothing but crates.io.
 #
 # libmpv is built here from mpv's source as a library only: the mpv program and
 # its desktop entry, icons and shell completions are left out. It is installed
@@ -12,9 +12,9 @@
 # mpv program shows up in the application menu.
 
 pkgname=leapy
-pkgver=0.1.0.r0.g0000000
+pkgver=0.1.1.r153.g4f750bf
 pkgrel=1
-pkgdesc="Lapin Media Player: a music library, radio and video player that works offline"
+pkgdesc="Leapy: a music library, radio and video player that works offline"
 arch=('x86_64' 'aarch64')
 url="https://github.com/znraznra/Leapy"
 license=('GPL-3.0-only' 'GPL-2.0-or-later AND LGPL-2.1-or-later')
@@ -28,7 +28,7 @@ depends=(
     'mujs' 'libpipewire' 'rubberband' 'sdl2' 'openal' 'uchardet' 'vapoursynth'
     'vulkan-icd-loader' 'wayland' 'zlib'
     # The player itself
-    'fontconfig' 'xdg-utils' 'xdg-desktop-portal' 'cosmic-icon-theme'
+    'fontconfig' 'xdg-utils' 'xdg-desktop-portal' 'hicolor-icon-theme'
     # File types: pkexec asks for the administrator password on Apply
     'polkit'
 )
@@ -58,55 +58,12 @@ pkgver() {
         "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
 }
 
-_rev() {
-    sed -n 's/^lapin-ux-'"$1"' *=.*rev *= *"\([0-9a-f]\{40\}\)".*/\1/p' "$_src/Cargo.toml"
-}
-
-_lapin_patches() {
-    local rev dir
-    rev=$(_rev core)
-    for dir in "$srcdir"/cargo-home/git/checkouts/lapin-ux-*/"${rev:0:7}"*/packaging; do
-        [ -d "$dir" ] && { echo "$dir"; return 0; }
-    done
-    echo "Lapin UX $rev is not in the cargo home" >&2
-    return 1
-}
-
-_patch() { # patches-dir probe-file checkout-dirs...
-    local patches=$1 probe=$2 dir want found=0 p
-    shift 2
-    want=$(cat "$patches"/*.patch | sha256sum | cut -d' ' -f1)
-    for dir in "$@"; do
-        [ -f "$dir/$probe" ] || continue
-        found=1
-        [ "$(cat "$dir/.lapin-patches" 2>/dev/null)" = "$want" ] && continue
-        git -C "$dir" checkout -q -- .
-        git -C "$dir" clean -fdq -e .cargo-ok -e .lapin-patches
-        for p in "$patches"/*.patch; do
-            git -C "$dir" apply "$p" || return 1
-        done
-        echo "$want" > "$dir/.lapin-patches"
-        touch "$srcdir/.repatched"
-    done
-    [ "$found" = 1 ] || { echo "No library to patch with $patches" >&2; return 1; }
-}
-
 prepare() {
     export RUSTUP_TOOLCHAIN=stable
-    local home="$srcdir/cargo-home" host rev patches
-    rev=$(_rev core)
-    if [ -z "$rev" ] || [ "$rev" != "$(_rev ui)" ]; then
-        echo "Cargo.toml must pin lapin-ux-core and lapin-ux-ui to the same commit" >&2
-        return 1
-    fi
+    local host
     host="$(rustc -vV | sed -n 's/host: //p')"
     cd "$_src"
-    CARGO_HOME="$home" cargo fetch --locked --target "$host"
-    patches=$(_lapin_patches)
-    # Screen readers, text contrast, and drag and drop before the first click
-    _patch "$patches/libcosmic-a11y" winit/src/lib.rs "$home"/git/checkouts/libcosmic-*/*/iced
-    _patch "$patches/cryoglyph" src/cache.rs "$home"/git/checkouts/cryoglyph-*/*
-    _patch "$patches/smithay-clipboard" src/dnd/state.rs "$home"/git/checkouts/smithay-clipboard-*/*
+    CARGO_HOME="$srcdir/cargo-home" cargo fetch --locked --target "$host"
 }
 
 _libmpv_build() {
@@ -127,24 +84,16 @@ _libmpv_lib() { echo "$srcdir/libmpv-root$_libmpv_prefix/lib"; }
 
 _rustflags() {
     # Keep the build folder out of the binary's debug info and panic messages.
-    # Link against the libmpv built above, found at run time in its install folder.
-    echo "${RUSTFLAGS:+$RUSTFLAGS }--remap-path-prefix=$srcdir=/build -L native=$(_libmpv_lib) -C link-arg=-Wl,-rpath,$_libmpv_prefix/lib"
+    # libmpv is not linked: the player loads it when it starts (src/mpv_ffi.rs),
+    # from /usr/lib/leapy/lib among other places.
+    echo "${RUSTFLAGS:+$RUSTFLAGS }--remap-path-prefix=$srcdir=/build"
 }
 
 build() {
     export RUSTUP_TOOLCHAIN=stable
-    local home="$srcdir/cargo-home" c
+    local home="$srcdir/cargo-home"
     _libmpv_build
     cd "$_src"
-    # Cargo doesn't notice edits to a git checkout.
-    if [ -e "$srcdir/.repatched" ]; then
-        for c in libcosmic iced iced_core iced_futures iced_graphics iced_renderer iced_runtime \
-            iced_tiny_skia iced_wgpu iced_widget iced_winit iced_accessibility cryoglyph smithay-clipboard; do
-            CARGO_HOME="$home" CARGO_TARGET_DIR="$srcdir/target" \
-                cargo clean --frozen --release -p "$c" > /dev/null 2>&1 || true
-        done
-        rm -f "$srcdir/.repatched"
-    fi
     RUSTFLAGS=$(_rustflags)
     export RUSTFLAGS
     CARGO_HOME="$home" CARGO_TARGET_DIR="$srcdir/target" cargo build --frozen --release

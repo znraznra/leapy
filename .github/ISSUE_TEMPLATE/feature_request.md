@@ -1,6 +1,6 @@
 ---
 name: Feature request
-about: Something Lapin Media Player should do, or do differently
+about: Something Leapy should do, or do differently
 labels: enhancement
 ---
 

@@ -84,9 +84,9 @@ cargo build
 cargo test
 ```
 
-A plain `cargo build` uses the libraries as published. The package build also applies Lapin UX's patches (screen readers, text contrast, drag and drop) inside a private cargo home, so test those through `makepkg`.
+A plain `cargo build` builds the whole player: it uses only crates from crates.io and the stand-in crates in `windows/`. The package build does the same and also builds libmpv.
 
-The title bar label, the slider widgets and the crash log come from the `lapin-ux-ui` and `lapin-ux-core` crates in Lapin UX. `Cargo.toml` pins both to one commit and the patches come from that same commit, so the two revisions always move together.
+The toolkit is [iced](https://github.com/iced-rs/iced) on every system. Three small crates in `windows/` stand in for the libcosmic, `lapin-ux-ui` and `lapin-ux-core` APIs the code uses (the folder keeps its name from when only Windows used them). There is no screen reader support on any system.
 
 ## Documentation
 

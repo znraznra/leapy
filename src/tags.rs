@@ -51,7 +51,7 @@ pub struct Tags {
 
 /// Raised when more tags are read than before, so that files cached by an older
 /// version are read once more.
-const CACHE_VERSION: u8 = 3;
+const CACHE_VERSION: u8 = 4;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Entry {
@@ -162,7 +162,24 @@ pub(crate) enum Ran {
     TimedOut,
 }
 
+/// On Windows, a console program started by a windowed app opens its own console
+/// window unless it is told not to. Every ffprobe and ffmpeg run goes through this.
+#[cfg(windows)]
+pub(crate) const NO_WINDOW: u32 = 0x0800_0000;
+
+/// Keeps a helper program (ffprobe, ffmpeg) from opening a console window on Windows.
+pub(crate) fn hide_window(cmd: &mut Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(NO_WINDOW);
+    }
+    #[cfg(not(windows))]
+    let _ = cmd;
+}
+
 pub(crate) fn run_limited(mut cmd: Command, seconds: u64) -> Option<(Ran, Vec<u8>)> {
+    hide_window(&mut cmd);
     let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
     let mut out = child.stdout.take()?;
     let reader = std::thread::spawn(move || {
@@ -188,10 +205,63 @@ pub(crate) fn run_limited(mut cmd: Command, seconds: u64) -> Option<(Ran, Vec<u8
     Some((ran, buf))
 }
 
+/// Opens a file with lofty. The format is told by the contents as well as the
+/// ending, so files with endings lofty does not list (such as .oga) are read too.
+pub(crate) fn read_tagged(path: &Path) -> Option<lofty::file::TaggedFile> {
+    lofty::probe::Probe::open(path).ok()?.guess_file_type().ok()?.read().ok()
+}
+
+/// Sets a field from the first tag that has it.
+fn fill(field: &mut String, value: String) {
+    if field.is_empty() && !value.is_empty() {
+        *field = value;
+    }
+}
+
+/// Tags and length read inside the player, with no helper program. `None` when
+/// lofty cannot read the file (Matroska, WebM, AVI, or a broken file), so the
+/// caller asks ffprobe instead.
+fn read_in_process(path: &Path) -> Option<Tags> {
+    use lofty::file::{AudioFile, TaggedFileExt};
+    use lofty::tag::ItemKey;
+    let file = read_tagged(path)?;
+    let secs = file.properties().duration().as_secs_f64();
+    let mut tags = Tags {
+        duration: if secs.is_finite() && secs >= 0.0 && secs < f64::from(u32::MAX) { secs.round() as u32 } else { 0 },
+        ..Tags::default()
+    };
+    for tag in file.tags() {
+        let text = |key: ItemKey| tag.get_string(key).map(|s| s.trim().to_string()).unwrap_or_default();
+        fill(&mut tags.title, text(ItemKey::TrackTitle));
+        fill(&mut tags.artist, text(ItemKey::TrackArtist));
+        fill(&mut tags.album, text(ItemKey::AlbumTitle));
+        fill(&mut tags.album_artist, text(ItemKey::AlbumArtist));
+        fill(&mut tags.genre, text(ItemKey::Genre));
+        fill(&mut tags.composer, text(ItemKey::Composer));
+        fill(&mut tags.disc, text(ItemKey::DiscNumber));
+        fill(&mut tags.track, text(ItemKey::TrackNumber));
+    }
+    // The year an album first came out, from any of the file's tags, before the
+    // date of this recording (a Vorbis ORIGINALDATE before its DATE).
+    for key in [ItemKey::OriginalReleaseDate, ItemKey::RecordingDate] {
+        for tag in file.tags() {
+            fill(&mut tags.date, tag.get_string(key).map(|s| s.trim().to_string()).unwrap_or_default());
+        }
+    }
+    // Same rule as parse_tags: with no artist, the album artist stands in.
+    if tags.artist.is_empty() {
+        tags.artist = tags.album_artist.clone();
+    }
+    Some(tags)
+}
+
 /// `None` means "try again later" (ffprobe missing, or cut off at the time
 /// limit), so nothing is cached. A file ffprobe reads but cannot use is cached
 /// as empty.
 fn probe(path: &Path) -> Option<Tags> {
+    if let Some(tags) = read_in_process(path) {
+        return Some(tags);
+    }
     let mut cmd = Command::new("ffprobe");
     cmd.args(["-v", "quiet", "-protocol_whitelist", "file", "-print_format", "json", "-select_streams", "a", "-show_entries", "format=duration:format_tags:stream_tags", "-i"]).arg(path);
     let (ran, out) = run_limited(cmd, PROBE_SECONDS)?;
@@ -211,12 +281,14 @@ fn save_cache(map: &HashMap<String, Entry>) {
     if std::fs::create_dir_all(&dir).is_err() {
         return;
     }
-    let tmp = dir.join("tags.json.tmp");
+    // each writer has a file of its own, moved in place whole
+    let tmp = dir.join(format!("tags.json.{}.{}.tmp", std::process::id(), unique()));
     if let Ok(s) = serde_json::to_string(map) {
-        if std::fs::write(&tmp, s).is_ok() {
-            let _ = std::fs::rename(&tmp, cache_path());
+        if std::fs::write(&tmp, s).is_ok() && std::fs::rename(&tmp, cache_path()).is_ok() {
+            return;
         }
     }
+    let _ = std::fs::remove_file(&tmp);
 }
 
 /// Fills in names and the rest of what the pages show from the files' own tags. A tag that is
@@ -331,21 +403,60 @@ pub fn folder_image(dir: &Path) -> Option<PathBuf> {
     None
 }
 
-/// `Some(true)` made, `Some(false)` ffmpeg says there is no picture, `None`
-/// could not be tried (ffmpeg missing, or cut off), so try again later.
+/// The front picture of a song, or the picture of a folder image, scaled to fit
+/// `COVER_SIDE` and saved as PNG. `Some(true)` made, `Some(false)` there is no
+/// picture (or it cannot be read).
 fn scale(src: &Path, out: &Path) -> Option<bool> {
-    let mut cmd = Command::new("ffmpeg");
-    cmd.args(["-nostdin", "-v", "error", "-y", "-protocol_whitelist", "file", "-i"])
-        .arg(src)
-        .args(["-map", "0:v:0", "-an", "-frames:v", "1", "-vf"])
-        .arg(format!("scale={COVER_SIDE}:{COVER_SIDE}:force_original_aspect_ratio=decrease"))
-        .arg(out);
-    let (ran, _) = run_limited(cmd, PROBE_SECONDS)?;
-    match ran {
-        Ran::TimedOut => None,
-        Ran::Failed => Some(false),
-        Ran::Done => Some(out.is_file()),
-    }
+    let is_image = src.extension().and_then(|e| e.to_str()).is_some_and(|e| IMAGE_EXTS.contains(&e.to_ascii_lowercase().as_str()));
+    let bytes = if is_image { read_at_most(src, MOST_PICTURE_BYTES) } else { embedded_picture(src) };
+    let Some(bytes) = bytes.filter(|b| b.len() as u64 <= MOST_PICTURE_BYTES) else { return Some(false) };
+    let Some(picture) = decode(&bytes) else { return Some(false) };
+    let small = picture.thumbnail(COVER_SIDE, COVER_SIDE);
+    // written beside the cover and moved in place, so two scans never write one file together
+    let tmp = out.with_extension(format!("{}.{}.tmp", std::process::id(), unique()));
+    let saved = small.save_with_format(&tmp, image::ImageFormat::Png).is_ok() && std::fs::rename(&tmp, out).is_ok();
+    let _ = std::fs::remove_file(&tmp);
+    Some(saved)
+}
+
+/// The largest picture file read for a cover; larger ones are passed over.
+const MOST_PICTURE_BYTES: u64 = 32 * 1024 * 1024;
+/// The most memory one decoded picture may take.
+const MOST_DECODED_BYTES: u64 = 256 * 1024 * 1024;
+
+/// The file's bytes, or `None` when it is larger than `most`.
+fn read_at_most(path: &Path, most: u64) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path).ok()?.take(most + 1).read_to_end(&mut bytes).ok()?;
+    (bytes.len() as u64 <= most).then_some(bytes)
+}
+
+fn decode(bytes: &[u8]) -> Option<image::DynamicImage> {
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?;
+    let mut limits = image::Limits::default();
+    limits.max_alloc = Some(MOST_DECODED_BYTES);
+    reader.limits(limits);
+    reader.decode().ok()
+}
+
+/// A number no other temporary file of this process has.
+fn unique() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The front cover embedded in an audio file, or its first picture, as read by lofty.
+fn embedded_picture(path: &Path) -> Option<Vec<u8>> {
+    use lofty::file::TaggedFileExt;
+    use lofty::picture::PictureType;
+    let file = read_tagged(path)?;
+    let pictures: Vec<&lofty::picture::Picture> = file.tags().iter().flat_map(|t| t.pictures().iter()).collect();
+    pictures
+        .iter()
+        .find(|p| p.pic_type() == PictureType::CoverFront)
+        .or_else(|| pictures.first())
+        .map(|p| p.data().to_vec())
 }
 
 /// A small picture for one folder: the folder image, or the picture embedded in

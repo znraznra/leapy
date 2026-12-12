@@ -1,4 +1,4 @@
-# Testing Lapin Media Player
+# Testing Leapy
 
 How to check a change, and what still needs a real display. Read [CONTRIBUTING.md](CONTRIBUTING.md) first for the workflow.
 
@@ -44,7 +44,7 @@ Nothing below has been seen on a screen yet. The full list, with the exact steps
 - **Menus, tags and settings**: the menu bar and the folded volume button in a narrow window, the video right-click menu, tag and cover editing on a copy of a song, every Settings page.
 - **Radio**: search, playing a result, adding and editing your own station with a logo, and what happens with the network off.
 - **Media keys, sleep and the mini player**: keys while the window is hidden, the sleep inhibitor during playback, and the mini player.
-- **The experimental direct route**: video sent straight to the screen, off by default, with its own checks in the testing status file.
+- **The move to iced on Linux**: the checks in `docs/LINUX-CATCH-UP.md` (single copy, opening files in the running player, window edges, the mini player, the theme, file dialogs and video).
 
 When you report what you saw, say which items you checked and what you did not check.
 

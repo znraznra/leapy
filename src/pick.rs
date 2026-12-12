@@ -25,8 +25,7 @@ pub enum Job {
 /// different one, which could land an export on another file.
 pub type Picked = Result<Option<String>, String>;
 
-/// The portal answers with a file: address. The address type is not re-exported
-/// by libcosmic, so this takes it as it comes.
+/// The dialog answers with a file: address; this takes the address type as it comes.
 macro_rules! path_of {
     ($url:expr) => {
         match $url.to_file_path() {
@@ -36,12 +35,10 @@ macro_rules! path_of {
     };
 }
 
-/// Matches an extension in either case, since the portal's globs are exact.
+/// Bare extensions; the dialog layer matches them without regard to case.
 fn with_extensions(mut f: FileFilter, exts: &[&str]) -> FileFilter {
     for e in exts {
-        // every letter in both cases, as in the portal's own `*.[iI][cC][oO]` example
-        let pattern: String = e.chars().map(|c| if c.is_ascii_alphabetic() { format!("[{}{}]", c.to_ascii_lowercase(), c.to_ascii_uppercase()) } else { c.to_string() }).collect();
-        f = f.glob(&format!("*.{pattern}"));
+        f = f.extension(*e);
     }
     f
 }

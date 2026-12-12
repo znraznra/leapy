@@ -292,12 +292,12 @@ pub fn btn(primary: bool) -> theme::Button {
 }
 
 /// A text button drawn as the prototype's `.btn`.
-pub fn plain<'a, M>(label: impl Into<std::borrow::Cow<'a, str>>) -> button::TextButton<'a, M> {
+pub fn plain<'a, M: 'a>(label: impl Into<std::borrow::Cow<'a, str>>) -> button::TextButton<'a, M> {
     button::text(label).padding([5, 12]).class(btn(false))
 }
 
 /// The main action, drawn as the prototype's `.btn.primary`.
-pub fn primary<'a, M>(label: impl Into<std::borrow::Cow<'a, str>>) -> button::TextButton<'a, M> {
+pub fn primary<'a, M: 'a>(label: impl Into<std::borrow::Cow<'a, str>>) -> button::TextButton<'a, M> {
     button::text(label).padding([5, 12]).class(btn(true))
 }
 
@@ -411,11 +411,37 @@ pub fn search_field() -> theme::TextInput {
 pub fn video_bar() -> theme::Container<'static> {
     theme::Container::custom(|_| Style {
         background: Some(Background::Gradient(Gradient::Linear(
-            Linear::new(Radians(std::f32::consts::PI)).add_stop(0.0, Color::TRANSPARENT).add_stop(1.0, Color::from_rgba(0.0, 0.0, 0.0, 0.7)),
+            Linear::new(Radians(std::f32::consts::PI))
+                .add_stop(0.0, Color::TRANSPARENT)
+                .add_stop(0.45, Color::from_rgba(0.0, 0.0, 0.0, 0.55))
+                .add_stop(1.0, Color::from_rgba(0.0, 0.0, 0.0, 0.85)),
         ))),
         text_color: Some(Color::WHITE),
         ..Default::default()
     })
+}
+
+/// The seek and volume sliders of the player: the accent rail with a white
+/// handle, which reads on the picture, the dark fade and both themes.
+pub fn video_slider() -> theme::Slider {
+    use cosmic::iced::widget::slider::{Handle, HandleShape, Rail, Style as SliderStyle};
+    fn look(t: &cosmic::Theme, radius: f32) -> SliderStyle {
+        SliderStyle {
+            rail: Rail {
+                backgrounds: (Background::Color(accent(t)), Background::Color(Color::from_rgba(1.0, 1.0, 1.0, 0.3))),
+                width: 4.0,
+                border: Border { radius: cosmic::iced::border::Radius::from(2.0), ..Default::default() },
+            },
+            // A white handle with a thin dark rim: iced draws no shadow, and the rim
+            // keeps the white handle distinct on both the light and dark themes.
+            handle: Handle { shape: HandleShape::Circle { radius }, background: Background::Color(Color::WHITE), border_width: 1.5, border_color: Color::from_rgba(0.0, 0.0, 0.0, 0.45) },
+        }
+    }
+    theme::Slider::Custom {
+        active: Box::new(|t| look(t, 7.0)),
+        hovered: Box::new(|t| look(t, 8.0)),
+        dragging: Box::new(|t| look(t, 8.0)),
+    }
 }
 
 /// The popovers and side panels that open above the video bar: a dark card
@@ -437,7 +463,8 @@ pub fn bar_button(selected: bool) -> theme::Button {
             let on = Color::from(t.cosmic().on_accent_color());
             Look { background: Some(accent(t)), text: on, icon: on, border: None, radius: 16.0 }
         } else {
-            Look { background: Some(Color::from_rgba(1.0, 1.0, 1.0, if hover { 0.30 } else { 0.16 })), text: Color::WHITE, icon: Color::WHITE, border: None, radius: 16.0 }
+            // A dark backing keeps the white controls readable over a bright picture.
+            Look { background: Some(Color::from_rgba(0.0, 0.0, 0.0, if hover { 0.65 } else { 0.5 })), text: Color::WHITE, icon: Color::WHITE, border: None, radius: 16.0 }
         }
     })
 }

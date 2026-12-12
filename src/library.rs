@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The library: files found in Music and Videos, radio stations, playlists.
 //! All plain data and plain files, so it is tested without a window.
-//! Everything Lapin Media Player stores lives in `dev.lapinux.Leapy`.
+//! Everything Leapy stores lives in `dev.lapinux.Leapy`.
 
 use std::path::{Path, PathBuf};
 
@@ -313,6 +313,8 @@ mod tests {
         assert!(write_m3u(&[("A".into(), "/m/a\nb.mp3".into())]).is_err());
     }
 
+    // The stations file location comes from XDG_CONFIG_HOME, which only Unix reads.
+    #[cfg(unix)]
     #[test]
     fn missing_stations_file_is_empty_but_broken_one_is_an_error() {
         let dir = std::env::temp_dir().join(format!("lapin-stations-{}", std::process::id()));
@@ -339,7 +341,7 @@ mod tests {
         let items = parse_playlist(&text, Path::new("/base"));
         assert_eq!(items, vec!["/m/a.mp3", "http://x/y"]);
         let rel = parse_playlist("#EXTM3U\nsong.mp3\n", Path::new("/base"));
-        assert_eq!(rel, vec!["/base/song.mp3"]);
+        assert_eq!(rel, vec![Path::new("/base").join("song.mp3").to_string_lossy().into_owned()]);
         let pls = parse_playlist("[playlist]\nFile1=/m/a.mp3\nTitle1=A\nNumberOfEntries=1\n", Path::new("/b"));
         assert_eq!(pls, vec!["/m/a.mp3"]);
     }

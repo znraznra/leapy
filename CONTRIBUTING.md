@@ -1,6 +1,6 @@
-# Contributing to Lapin Media Player
+# Contributing to Leapy
 
-Thanks for wanting to help. Lapin Media Player is the music and video player for [Lapin UX](https://github.com/znraznra/lapin-ux), a desktop for people who just want things to work. You don't have to write code to make it better. Testing it and telling us what broke is just as valuable.
+Thanks for wanting to help. Leapy is the music and video player for [Lapin UX](https://github.com/znraznra/lapin-ux), a desktop for people who just want things to work. You don't have to write code to make it better. Testing it and telling us what broke is just as valuable.
 
 Please read the [Code of Conduct](CODE_OF_CONDUCT.md) first. Security problems follow the [Security Policy](SECURITY.md), not a public issue.
 
@@ -63,7 +63,7 @@ Lapin UX is described as a desktop you already know how to use, with a zero lear
 
 ## Licence
 
-Lapin Media Player is released under GPL-3.0-only, see [LICENSE](LICENSE). By sending a change you agree that it is released under GPL-3.0-only. Third-party assets keep their own licences, listed in [CREDITS.md](CREDITS.md). Please don't add anything you don't have the right to share, and don't add Microsoft logos, artwork or proprietary fonts.
+Leapy is released under GPL-3.0-only, see [LICENSE](LICENSE). By sending a change you agree that it is released under GPL-3.0-only. Third-party assets keep their own licences, listed in [CREDITS.md](CREDITS.md). Please don't add anything you don't have the right to share, and don't add Microsoft logos, artwork or proprietary fonts.
 
 ## Questions
 

@@ -1,19 +1,12 @@
 //! Resizes the main window from inside the view.
 //!
-//! libcosmic's way to resize from content (`request_logical_window_size`, used
-//! by its `autosize` container) resizes the window, updates iced's size and
-//! fixes the window's minimum and maximum to the new size, all together. It is
-//! only reachable from a widget. This widget takes no space, asks for `target`
-//! once and then sends `done` with the size it asked for.
-//!
-//! When the desktop flags a floating window as tiled (COSMIC does when it
-//! clips the corners of floating windows), the toolkit drops the resize. Then
-//! only the fixed minimum and maximum can bring the window to size, on a
-//! desktop that moves windows into their limits. So whoever handles `done`
-//! keeps those limits until the window gets there, and then sets the usual
-//! ones again.
+//! The app asks for a window size from inside the view, and this widget, which
+//! takes no space, confirms it: it asks for `target` once and then sends `done`
+//! with the size it asked for. Whoever handles `done` keeps the window's fixed
+//! minimum and maximum until the window gets there, and then sets the usual
+//! ones again; some desktops drop a resize and only move a window into its limits.
 
-use cosmic::iced::core::event::{self, Event};
+use cosmic::iced::core::event::Event;
 use cosmic::iced::core::layout::{self, Layout};
 use cosmic::iced::core::widget::{Tree, Widget};
 use cosmic::iced::core::{Clipboard, Element, Length, Rectangle, Shell, Size, mouse, renderer};
@@ -64,13 +57,11 @@ impl<Message: Clone, Theme, Renderer: renderer::Renderer> Widget<Message, Theme,
         _viewport: &Rectangle,
     ) {
         let Some(size) = self.target else { return };
-        // libcosmic sends this to every window on every update and applies a
-        // requested size straight after.
-        if matches!(event, Event::PlatformSpecific(event::PlatformSpecific::Wayland(event::wayland::Event::RequestResize))) {
-            clipboard.request_logical_window_size(size.width, size.height);
-            self.target = None;
-            shell.publish((self.done)(size));
-        }
+        // The app resizes the window itself (`ToggleMini`), so the sizer confirms
+        // on its next update.
+        let _ = (event, clipboard);
+        self.target = None;
+        shell.publish((self.done)(size));
     }
 }
 

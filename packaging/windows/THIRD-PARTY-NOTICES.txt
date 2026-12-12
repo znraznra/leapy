@@ -1,0 +1,84 @@
+Leapy for Windows: third-party notices
+====================================================
+
+Leapy is released under the GNU General Public License,
+version 3 only (licences\Lapin-GPL-3.0.txt). Its source code is the
+repository it was built from.
+
+This folder ships these with the program: libmpv-2.dll, FFmpeg
+(ffmpeg.exe, ffprobe.exe and their DLLs) and a spare Vulkan loader.
+
+
+libmpv-2.dll (mpv)
+------------------
+
+What it is: the mpv media library. The player loads it when it starts, to
+play music and video. The player's own code is not part of mpv.
+
+Version: mpv v0.42.0-269-gafd386480, as the DLL reports itself.
+Build: mpv-winbuild-cmake release 20261210, file
+mpv-dev-x86_64-20261210-git-afd386480c.7z.
+
+Licence: as a whole, GNU General Public License version 3 or later. mpv
+itself is GPL-2.0-or-later here, because this build keeps mpv's GPL parts
+(its build options, as the DLL reports them, do not turn them off). The
+FFmpeg built into the DLL is configured with --enable-gpl and
+--enable-version3 by the build scripts. The DLL also contains other
+libraries, such as libssh, which is LGPL-2.1.
+Texts: licences\Lapin-GPL-3.0.txt (the GPL version 3 text),
+licences\mpv-GPL-2.0.txt and licences\mpv-LGPL-2.1.txt.
+
+Source of mpv, at the revision in this build:
+  https://github.com/mpv-player/mpv  (commit afd386480)
+Source of the build scripts:
+  https://github.com/shinchiro/mpv-winbuild-cmake
+
+You may replace libmpv-2.dll with another build of libmpv of the same
+major version. The player loads whichever libmpv-2.dll is next to it.
+
+
+FFmpeg
+------
+
+Files: ffmpeg.exe, ffprobe.exe, avcodec-63.dll, avdevice-63.dll,
+avfilter-12.dll, avformat-63.dll, avutil-61.dll, swresample-7.dll and
+swscale-10.dll.
+
+What it is: separate programs the player runs to write tags and pictures,
+and to read files its own tag reader cannot.
+
+Version: n9.1-34-g0cad0744d7, as ffmpeg.exe reports itself.
+Build: BtbN/FFmpeg-Builds, file
+ffmpeg-n9.1-latest-win64-lgpl-shared-9.1.zip (downloaded 2026-12-11).
+
+Licence: GNU Lesser General Public License version 3 or later.
+Text: licences\FFmpeg-LGPL-3.0.txt (it adds to the GPL version 3 text in
+licences\Lapin-GPL-3.0.txt).
+
+Source of FFmpeg, at the revision in this build:
+  https://github.com/FFmpeg/FFmpeg  (commit 0cad0744d7)
+Source of the build scripts, with the libraries they compile in:
+  https://github.com/BtbN/FFmpeg-Builds
+
+You may replace these files with another build of FFmpeg.
+
+
+fallback\vulkan-1.dll (Vulkan Loader)
+-------------------------------------
+
+What it is: the Khronos Vulkan loader, which libmpv-2.dll needs. Graphics
+drivers normally install it. This spare is loaded only on a computer that
+has none.
+
+Version: 1.4.309.0, a signed copy of the file the graphics driver installed
+on the computer the release was made on.
+Licence: Apache License 2.0.
+Text: licences\Vulkan-Loader-Apache-2.0.txt.
+Source: https://github.com/KhronosGroup/Vulkan-Loader
+
+
+Leapy's own licence
+-------------------
+
+The licence text is in licences\Lapin-GPL-3.0.txt. The player's credits
+are in CREDITS.md in the repository.

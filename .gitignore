@@ -3,3 +3,8 @@ target/
 packaging/arch/src/
 packaging/arch/pkg/
 .claude/
+
+# Local Windows release bundle (binaries, not committed)
+/dist/
+# the mpv source makepkg clones
+packaging/arch/mpv-*/

@@ -1,0 +1,14 @@
+[package]
+name = "lapin-ux-ui-shim"
+description = "Stand-in for lapin-ux-ui: the shared widget styles, without accessibility"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+# The player's code says `lapin_ux_ui::...` on every platform; this crate provides it.
+[lib]
+name = "lapin_ux_ui"
+
+[dependencies]
+cosmic-shim = { path = "../cosmic-shim" }

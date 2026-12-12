@@ -1,13 +1,11 @@
 //! Video inside the player window (#222): libmpv with hardware decoding.
 //!
-//! iced draws with wgpu and cannot share an OpenGL context with libmpv, so there
-//! are two ways to the screen. In the usual one mpv decodes (on the graphics card
-//! when that is on) and its software render API hands every frame back as plain
-//! pixels, which the window shows with an image widget. In the experimental one
-//! (`direct.rs`, off unless asked for) mpv draws on the graphics card: in full
-//! screen the picture goes to the screen as a buffer on a surface of its own, and
-//! in a window it is read back for the same image widget. If that cannot start,
-//! the usual way is used.
+//! iced draws with wgpu and cannot share an OpenGL context with libmpv, so mpv's
+//! pictures reach the window as plain pixels shown by an image widget. On Linux
+//! mpv decodes (on the graphics card when that is on) and its software render
+//! API hands every frame back; there is no graphics-card drawing there. On
+//! Windows mpv draws on the graphics card (`direct_windows.rs`) and the finished
+//! pixels are read back. If that cannot start, the software way is used.
 //!
 //! Music and radio use the same libmpv, without a picture: `audio_subscription`
 //! starts it in audio mode on its own thread, so no separate `mpv` program runs.
@@ -22,9 +20,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc as std_mpsc};
 use std::time::Duration;
 
-use cosmic::iced::platform_specific::shell::subsurface_widget::SubsurfaceBuffer;
 use cosmic::iced::{Subscription, stream};
-use libmpv2_sys as ffi;
+use crate::mpv_ffi as ffi;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
@@ -36,8 +33,6 @@ use crate::engine::{self, Engine, Event};
 pub enum Picture {
     /// Plain pixels, already scaled to the size the window asked for.
     Image(cosmic::widget::image::Handle),
-    /// A graphics-card buffer, shown on a surface of its own in full screen.
-    Surface(SubsurfaceBuffer),
 }
 
 /// What the video engine sends to the window.
@@ -48,6 +43,9 @@ pub enum Out {
     Frame(Picture, Arc<Ticket>),
     /// Sent as an engine starts: true when mpv draws on the graphics card.
     Direct(bool),
+    /// Windows: sent as an engine starts, the card that draws, if one does.
+    #[cfg(windows)]
+    Drawer(Option<String>),
     /// libmpv could not start; the window falls back to mpv's own window.
     Unavailable(String),
 }
@@ -603,6 +601,26 @@ unsafe extern "C" fn wake_cb(d: *mut c_void) {
     let _ = tx.send(Msg::Wake);
 }
 
+/// Appends one engine message to `mpv.log` in the player's config folder. The file
+/// is started again once it passes 1 MiB, so it cannot grow without limit.
+fn engine_log(prefix: &str, level: &str, text: &str) {
+    use std::io::Write;
+    let path = crate::engine::config_dir().join("mpv.log");
+    if std::fs::metadata(&path).is_ok_and(|m| m.len() > 1 << 20)
+        && std::fs::remove_file(&path).is_err()
+        // a folder that cannot lose the file may still let it be emptied; if not, stop writing
+        && std::fs::OpenOptions::new().write(true).truncate(true).open(&path).is_err()
+    {
+        return;
+    }
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+        let _ = writeln!(file, "[{level}] {prefix}: {text}");
+    }
+}
+
 fn error_text(code: c_int) -> String {
     // SAFETY: mpv_error_string returns a static C string.
     unsafe { CStr::from_ptr(ffi::mpv_error_string(code)) }.to_string_lossy().into_owned()
@@ -638,7 +656,7 @@ impl Player {
         unsafe {
             let h = ffi::mpv_create();
             if h.is_null() {
-                return Err("libmpv could not start.".into());
+                return Err(ffi::load_error().unwrap_or_else(|| "libmpv could not start.".into()));
             }
             let conf = engine::config_dir().join("mpv");
             let _ = std::fs::create_dir_all(&conf);
@@ -657,16 +675,19 @@ impl Player {
                 ("load-scripts", "no".into()),
                 ("terminal", "no".into()),
                 ("audio-display", "no".into()),
-                ("audio-client-name", "Lapin Media Player".into()),
+                ("audio-client-name", "Leapy".into()),
                 ("sub-auto", "fuzzy".into()),
             ];
             if audio {
                 // Shown only when a video falls back to mpv's own window.
                 opts.extend([
                     ("gapless-audio", "yes".into()),
-                    ("title", "Lapin Media Player".into()),
-                    ("wayland-app-id", "dev.lapinux.Leapy.Video".into()),
+                    ("title", "Leapy".into()),
                 ]);
+                // The fallback window of mpv's own: only Wayland windows have an app ID,
+                // so the taskbar can show the player's icon on it.
+                #[cfg(unix)]
+                opts.push(("wayland-app-id", "dev.lapinux.Leapy.Video".into()));
             } else {
                 opts.push(("vo", "libmpv".into()));
             }
@@ -679,6 +700,8 @@ impl Player {
                 // An option an older libmpv does not know is not a reason to give up.
                 ffi::mpv_set_option_string(h, k.as_ptr(), v.as_ptr());
             }
+            // The engine's messages go to the engine log, so a file that will not open says why.
+            ffi::mpv_request_log_messages(h, c"info".as_ptr());
             let rc = ffi::mpv_initialize(h);
             if rc < 0 {
                 ffi::mpv_terminate_destroy(h);
@@ -768,9 +791,16 @@ impl Player {
                     self.file_open = false;
                     // SAFETY: END_FILE events carry an mpv_event_end_file.
                     let end = unsafe { &*(ev.data as *const ffi::mpv_event_end_file) };
+                    engine_log("player", "end", &format!("reason {}, error {}", end.reason, error_text(end.error)));
                     if let Some(e) = end_event(end.reason, || error_text(end.error)) {
                         let _ = out.out.send(Out::Event(e));
                     }
+                }
+                ffi::mpv_event_id_MPV_EVENT_LOG_MESSAGE => {
+                    // SAFETY: LOG_MESSAGE events carry an mpv_event_log_message.
+                    let m = unsafe { &*(ev.data as *const ffi::mpv_event_log_message) };
+                    let text = |p: *const c_char| unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned();
+                    engine_log(&text(m.prefix), &text(m.level), text(m.text).trim_end());
                 }
                 ffi::mpv_event_id_MPV_EVENT_PROPERTY_CHANGE => {
                     // SAFETY: PROPERTY_CHANGE events carry an mpv_event_property.
@@ -844,9 +874,13 @@ impl Player {
         if size.0 == 0 || size.1 == 0 {
             return;
         }
+        #[cfg(windows)]
+        if self.card.is_some() {
+            return self.start_read(size, out);
+        }
         let picture = match &mut self.card {
-            Some(card) if self.on_screen => card.screen(self.rc, size).map(Picture::Surface),
-            Some(card) => card.copy(self.rc, size, &mut self.buf).then(|| image(size, &mut self.buf)),
+            // handled above
+            Some(_) => return,
             None => software_picture(self.rc, size, &mut self.buf).then(|| image(size, &mut self.buf)),
         };
         let Some(picture) = picture else {
@@ -859,6 +893,43 @@ impl Player {
         self.last = size;
         self.owed = false;
         let _ = out.out.send(Out::Frame(picture, Ticket::take(&out.pending)));
+    }
+
+    /// Whether the graphics card still owes a picture it was asked for.
+    fn reading(&self) -> bool {
+        self.card.as_ref().is_some_and(Direct::reading)
+    }
+
+    /// Windows: draws on the card and asks for the pixels. The picture before,
+    /// if the card still holds it, is collected and sent first.
+    #[cfg(windows)]
+    fn start_read(&mut self, size: (u32, u32), out: &Shared) {
+        self.collect(out, true);
+        if self.card.as_mut().is_some_and(|card| card.start(self.rc, size)) {
+            self.last = size;
+            self.owed = false;
+        } else {
+            self.owed = true;
+            self.failed_draws += 1;
+        }
+    }
+
+    /// Windows: sends the picture the card was asked for, once it is ready, or
+    /// waits for it when `wait` is set.
+    #[cfg(windows)]
+    fn collect(&mut self, out: &Shared, wait: bool) {
+        let Some(card) = self.card.as_mut() else { return };
+        match card.finish(&mut self.buf, wait) {
+            Ok(Some(size)) => {
+                self.failed_draws = 0;
+                let _ = out.out.send(Out::Frame(image(size, &mut self.buf), Ticket::take(&out.pending)));
+            }
+            Ok(None) => {}
+            Err(()) => {
+                self.owed = true;
+                self.failed_draws += 1;
+            }
+        }
     }
 }
 
@@ -942,7 +1013,7 @@ unsafe fn read_value(p: &ffi::mpv_event_property) -> Value {
 ///
 /// # Safety
 /// `n` must point to a node that libmpv keeps alive for the call.
-unsafe fn node_value(n: *const ffi::mpv_node) -> Value {
+pub(crate) unsafe fn node_value(n: *const ffi::mpv_node) -> Value {
     if n.is_null() {
         return Value::Null;
     }
@@ -999,7 +1070,7 @@ fn start_player(gpu: bool, wake: *mut c_void, nudge: Option<std_mpsc::Sender<Msg
         .and_then(|card| Player::start(gpu, wake, Some(card), false));
         match started {
             Ok(player) => return Ok(player),
-            Err(why) => tracing::warn!("video cannot be sent straight to the screen: {why}"),
+            Err(why) => tracing::warn!("video is not drawn on the graphics card: {why}"),
         }
     }
     Player::start(gpu, wake, None, false)
@@ -1042,12 +1113,16 @@ fn run(rx: std_mpsc::Receiver<Msg>, wake: *mut c_void, gpu: bool, nudge: Option<
         }
     };
     let _ = out.out.send(Out::Direct(player.card.is_some()));
+    #[cfg(windows)]
+    let _ = out.out.send(Out::Drawer(player.card.as_ref().map(|card| card.name().to_string())));
     let _ = out.out.send(Out::Event(Event::Ready(engine)));
     'serve: loop {
         // Everything already waiting is handled before the next picture: one
         // message per picture let libmpv's many wake-ups pile up while drawing
         // was slow, and a pause or a seek then waited seconds behind them.
-        let mut next = match rx.recv_timeout(Duration::from_millis(100)) {
+        // a picture on its way from the graphics card is looked for again soon
+        let nap = if player.reading() { 2 } else { 100 };
+        let mut next = match rx.recv_timeout(Duration::from_millis(nap)) {
             Ok(msg) => Some(msg),
             // A timeout is the moment to notice the box changed size.
             Err(std_mpsc::RecvTimeoutError::Timeout) => None,
@@ -1072,6 +1147,8 @@ fn run(rx: std_mpsc::Receiver<Msg>, wake: *mut c_void, gpu: bool, nudge: Option<
             let _ = out.out.send(Out::Unavailable("The video picture could not be drawn.".into()));
             break;
         }
+        #[cfg(windows)]
+        player.collect(&out, false);
     }
 }
 
@@ -1092,13 +1169,11 @@ impl Drop for QuitOnDrop {
 }
 
 /// The video engine as an iced subscription. `gpu` is the Settings switch for
-/// hardware decoding and `card` the one for sending pictures straight to the
-/// screen. `size` is the box the picture is drawn for (see `pack_size`), written
+/// hardware decoding. `size` is the box the picture is drawn for (see `pack_size`), written
 /// by the view, and `full` is set while the window is in full screen.
-pub fn subscription(gpu: bool, card: bool, size: Arc<AtomicU64>, full: Arc<AtomicBool>) -> Subscription<Out> {
+pub fn subscription(gpu: bool, size: Arc<AtomicU64>, full: Arc<AtomicBool>) -> Subscription<Out> {
     struct Key {
         gpu: bool,
-        card: bool,
         size: Arc<AtomicU64>,
         full: Arc<AtomicBool>,
     }
@@ -1106,15 +1181,15 @@ pub fn subscription(gpu: bool, card: bool, size: Arc<AtomicU64>, full: Arc<Atomi
         fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
             // a changed switch restarts the engine
             self.gpu.hash(state);
-            self.card.hash(state);
         }
     }
-    Subscription::run_with(Key { gpu, card, size, full }, |key| {
+    Subscription::run_with(Key { gpu, size, full }, |key| {
         let size = key.size.clone();
         let full = key.full.clone();
         let gpu = key.gpu;
-        // drawing on the card is only for video the card also decodes
-        let card = gpu && key.card;
+        // drawing on the card is only for video the card also decodes, and only
+        // Windows does it: Linux draws with mpv's own renderer
+        let card = gpu && cfg!(windows);
         stream::channel(16, move |mut sink: futures::channel::mpsc::Sender<Out>| async move {
             use futures::SinkExt;
             let (out_tx, mut out_rx) = mpsc::unbounded_channel::<Out>();
@@ -1209,6 +1284,8 @@ pub fn audio_subscription() -> Subscription<Event> {
                             Out::Unavailable(why) => Event::Failed(why),
                             // the music engine draws no pictures
                             Out::Frame(..) | Out::Direct(_) => continue,
+                            #[cfg(windows)]
+                            Out::Drawer(_) => continue,
                         };
                         let _ = sink.send(event).await;
                     }

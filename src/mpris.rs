@@ -4,12 +4,21 @@
 //! `playerctl` talk to the player through the session bus name
 //! `org.mpris.MediaPlayer2.dev.lapinux.Leapy`; nothing here writes a
 //! shared setting.
+//!
+//! On Windows the D-Bus parts are left out (`cfg(unix)`); the state and the
+//! commands still compile, and the media keys come back there with SMTC.
 
+#[cfg(unix)]
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-use cosmic::iced::{Subscription, stream};
-use tokio::sync::{mpsc, watch};
+#[cfg(unix)]
+use cosmic::iced::stream;
+use cosmic::iced::Subscription;
+#[cfg(unix)]
+use tokio::sync::mpsc;
+use tokio::sync::watch;
+#[cfg(unix)]
 use zbus::zvariant::{ObjectPath, OwnedValue, Value};
 
 /// A request from the desktop.
@@ -58,14 +67,17 @@ pub fn publish(s: State) {
     });
 }
 
+#[cfg_attr(not(unix), allow(dead_code))]
 pub fn playback_status(s: &State) -> &'static str {
     if !s.has_media { "Stopped" } else if s.playing { "Playing" } else { "Paused" }
 }
 
+#[cfg(unix)]
 fn secs_to_us(s: f64) -> i64 {
     (s.max(0.0) * 1_000_000.0) as i64
 }
 
+#[cfg(unix)]
 pub fn metadata(s: &State) -> HashMap<String, OwnedValue> {
     let mut m: HashMap<String, OwnedValue> = HashMap::new();
     let mut put = |k: &str, v: Value<'_>| {
@@ -91,10 +103,12 @@ pub fn metadata(s: &State) -> HashMap<String, OwnedValue> {
     m
 }
 
+#[cfg(unix)]
 struct Root {
     cmds: mpsc::UnboundedSender<Cmd>,
 }
 
+#[cfg(unix)]
 #[zbus::interface(name = "org.mpris.MediaPlayer2")]
 impl Root {
     fn raise(&self) {
@@ -115,7 +129,7 @@ impl Root {
     }
     #[zbus(property)]
     fn identity(&self) -> String {
-        "Lapin Media Player".into()
+        "Leapy".into()
     }
     #[zbus(property)]
     fn desktop_entry(&self) -> String {
@@ -131,11 +145,13 @@ impl Root {
     }
 }
 
+#[cfg(unix)]
 struct Player {
     cmds: mpsc::UnboundedSender<Cmd>,
     state: watch::Receiver<State>,
 }
 
+#[cfg(unix)]
 #[zbus::interface(name = "org.mpris.MediaPlayer2.Player")]
 impl Player {
     fn next(&self) {
@@ -217,6 +233,7 @@ impl Player {
 }
 
 /// Holds the logind "don't idle or sleep" lock; dropping the fd releases it.
+#[cfg(unix)]
 async fn inhibit() -> anyhow::Result<zbus::zvariant::OwnedFd> {
     let conn = zbus::Connection::system().await?;
     let reply = conn
@@ -225,12 +242,13 @@ async fn inhibit() -> anyhow::Result<zbus::zvariant::OwnedFd> {
             "/org/freedesktop/login1",
             Some("org.freedesktop.login1.Manager"),
             "Inhibit",
-            &("idle:sleep", "Lapin Media Player", "Playing media", "block"),
+            &("idle:sleep", "Leapy", "Playing media", "block"),
         )
         .await?;
     Ok(reply.body().deserialize::<zbus::zvariant::OwnedFd>()?)
 }
 
+#[cfg(unix)]
 async fn serve(mut out: futures::channel::mpsc::Sender<Cmd>) {
     use futures::SinkExt;
     let (tx, mut rx) = mpsc::unbounded_channel::<Cmd>();
@@ -298,6 +316,7 @@ async fn serve(mut out: futures::channel::mpsc::Sender<Cmd>) {
     }
 }
 
+#[cfg(unix)]
 pub fn subscription() -> Subscription<Cmd> {
     Subscription::run_with("leapy-mpris", |_| {
         stream::channel(16, |out: futures::channel::mpsc::Sender<Cmd>| async move {
@@ -305,6 +324,13 @@ pub fn subscription() -> Subscription<Cmd> {
             std::future::pending::<()>().await;
         })
     })
+}
+
+/// Windows has no media-key service yet (SMTC comes in a later step), so this
+/// sends no commands.
+#[cfg(not(unix))]
+pub fn subscription() -> Subscription<Cmd> {
+    Subscription::none()
 }
 
 #[cfg(test)]
@@ -321,6 +347,7 @@ mod tests {
         assert_eq!(playback_status(&s), "Playing");
     }
 
+    #[cfg(unix)]
     #[test]
     fn metadata_has_title_and_length() {
         let s = State { has_media: true, title: "Song".into(), artist: "Band".into(), dur: 90.0, ..Default::default() };

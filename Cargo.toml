@@ -1,25 +1,16 @@
 [package]
 name = "leapy"
-description = "Lapin Media Player: a music library and video player on the mpv engine"
-version = "0.1.0"
+description = "Leapy: a music library and video player on the mpv engine"
+version = "0.1.1"
 edition = "2024"
 license = "GPL-3.0-only"
 rust-version = "1.93"
 repository = "https://github.com/znraznra/Leapy"
 
 [dependencies]
-# The same libcosmic commit as Lapin UX, so the shared crates below and the
-# player build against one toolkit. Bump it together with their revision.
-libcosmic = { git = "https://github.com/pop-os/libcosmic", rev = "430f3d48a97d8779f9c1985473912e594ccca1ae", default-features = false, features = [
-    # Screen readers (AT-SPI through accesskit), as in Lapin UX.
-    "a11y", "autosize", "dbus-config", "desktop", "desktop-systemd-scope", "multi-window",
-    "single-instance", "tokio", "wayland", "wgpu", "winit", "xdg-portal",
-] }
-# Lapin UX's own widgets and crash log. packaging/arch/PKGBUILD takes the
-# library patches from this same commit, so keep the two revisions identical.
-lapin-ux-core = { git = "https://github.com/znraznra/lapin-ux", rev = "3fa1836c1cbd5777f89a02c44f41e5ee7f521388" }
-lapin-ux-ui = { git = "https://github.com/znraznra/lapin-ux", rev = "3fa1836c1cbd5777f89a02c44f41e5ee7f521388" }
 anyhow = "1"
+lofty = "0.26"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 dirs = "6"
 futures = "0.3"
 serde = { version = "1", features = ["derive"] }
@@ -27,15 +18,39 @@ serde_json = "1"
 tokio = { version = "1.47", features = ["rt", "rt-multi-thread", "macros", "sync", "time", "process", "signal", "net", "io-util"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["std", "fmt", "env-filter", "tracing-log"] }
-zbus = { version = "5.13", default-features = false, features = ["tokio"] }
-libmpv2-sys = "4.0.1"
+# Watching the library folders, so changes show without a restart
+notify = "8"
 # Checking station addresses from the radio directory
 url = "2.5.8"
 # Video straight from the graphics card: its libraries are loaded when first
 # used, and the compositor is asked whether it takes the buffers
 libloading = "0.8"
-wayland-client = "0.31"
-wayland-protocols = { version = "0.32", features = ["client", "unstable"] }
+
+# The toolkit is iced on every platform. Two stand-in crates in `windows/` carry
+# the API the player's code uses, and each one's library is named like the crate
+# it replaces (`cosmic`, `lapin_ux_ui`, `lapin_ux_core`), so the code is the same
+# everywhere:
+#  - cosmic-shim: the libcosmic API the player uses, on upstream iced 0.14.
+#    The file dialogs come from rfd.
+#  - lapin-ux-ui-shim: the shared widget styles, with no screen reader support
+#    (a decision for this port, on every platform).
+#  - lapin-ux-core-shim: the parts of Lapin UX's UI-free crate the player calls.
+# The folder is called `windows` for historical reasons: it is no longer
+# Windows-only.
+cosmic-shim = { path = "windows/cosmic-shim" }
+lapin-ux-ui-shim = { path = "windows/lapin-ux-ui-shim" }
+lapin-ux-core-shim = { path = "windows/lapin-ux-core-shim" }
+
+# Linux: the D-Bus parts of the desktop integration (MPRIS, sleep inhibit, file
+# manager).
+[target.'cfg(unix)'.dependencies]
+zbus = { version = "5.13", default-features = false, features = ["tokio"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Graphics_OpenGL", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_System_RemoteDesktop", "Win32_System_Threading", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+[build-dependencies]
+winres = "0.1"
 
 [profile.release]
 opt-level = 3

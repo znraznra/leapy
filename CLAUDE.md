@@ -30,18 +30,31 @@ is not pitched as a copy of any other operating system.
 - Lapin UX goes by the package name `leapy`, the program name
   `leapy` and the app ID `dev.lapinux.Leapy`. Change them
   only together with a change in Lapin UX.
-- Screen readers: name icon-only buttons with `.name(...)`, wrap new surfaces in
-  `lapin_ux_ui::a11y::group(name, ...)`, hide decorative duplicates with
-  `lapin_ux_ui::a11y::hidden`, and never pass a stateful widget straight into
-  `tracker.container()` (use `track()`).
+- Screen readers: there is no screen reader support (see the exception below).
+  Keep naming icon-only buttons with `.name(...)` and wrapping new surfaces in
+  `lapin_ux_ui::a11y::group(name, ...)`, so support can return, but do not spend
+  time on checking it.
 
-## Shared crates and library patches
+## Exception: iced on every platform (2026-12-12)
 
-- `lapin-ux-core` and `lapin-ux-ui` are pinned to one Lapin UX commit in
-  `Cargo.toml`. Move both revisions together, keep the `libcosmic` revision the
-  same as Lapin UX's at that commit, and update `Cargo.lock` in the same change.
-- `packaging/arch/PKGBUILD` takes the library patches from that same commit. The
-  patches are edited in Lapin UX, never here.
+The learned rule below overrides this file's earlier libcosmic rules, and since
+2026-12-12 it applies to Linux as well as Windows (the user's decision):
+
+- The toolkit is upstream iced 0.14 on every platform. Linux no longer depends on
+  `libcosmic`, `lapin-ux-core`, `lapin-ux-ui` or Lapin UX's library patches
+  (`libcosmic-a11y`, `cryoglyph`, `smithay-clipboard`). Three stand-in crates in
+  `windows/` provide the API the code calls and carry the names `cosmic`,
+  `lapin_ux_ui` and `lapin_ux_core`; the folder keeps its name from when only
+  Windows used them. A change to the player that needs a new toolkit call goes
+  into `windows/cosmic-shim` first, and must build on both systems.
+- Wayland-specific video (the `linux-dmabuf` route that handed pictures to the
+  compositor) and screen reader (AT-SPI) support are dropped, deliberately. Do
+  not bring either back without being asked. The iced window still opens on
+  Wayland and X11.
+- Single instance on Linux is the Unix socket in `src/handover_unix.rs`, not
+  libcosmic's session bus name.
+- Nothing pins Lapin UX any more, so there is no revision to move together with
+  it. The `packaging/arch/PKGBUILD` takes nothing from Lapin UX.
 
 ## Branches, pull requests and issues
 

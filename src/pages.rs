@@ -166,6 +166,16 @@ pub(crate) const ONE_LINE: cosmic::iced::core::text::Ellipsize = cosmic::iced::c
 
 /// A cover with two lines of text under it.
 fn card<'a>(cover: Option<widget::image::Handle>, glyph: Option<&'static str>, title: String, sub: String, open: Message, menu: Message) -> Element<'a, Message> {
+    card_chosen(cover, glyph, title, sub, open, menu, false)
+}
+
+/// Lets the tracks of a card be dragged to the queue: while the pointer is over it, a press drags them.
+fn draggable<'a>(card: Element<'a, Message>, key: String, items: Arc<Vec<Item>>) -> Element<'a, Message> {
+    widget::mouse_area(card).on_enter(Message::HoverItem(Some((key.clone(), items)))).on_exit(Message::LeaveItem(key)).into()
+}
+
+/// A card that can show it is the chosen one.
+fn card_chosen<'a>(cover: Option<widget::image::Handle>, glyph: Option<&'static str>, title: String, sub: String, open: Message, menu: Message, chosen: bool) -> Element<'a, Message> {
     let picture: Element<'a, Message> = match cover {
         Some(h) => container(widget::image(h).width(Length::Fixed(PICTURE)).height(Length::Fixed(PICTURE)).border_radius([8.0; 4])).into(),
         // the gradient with the player's own glyph: a note, or the folder's
@@ -176,7 +186,8 @@ fn card<'a>(cover: Option<widget::image::Handle>, glyph: Option<&'static str>, t
         .push(container(picture).padding([0, 0, 6, 0]))
         .push(palette::strong(title).width(Length::Fixed(PICTURE)).ellipsize(ONE_LINE))
         .push(palette::caption(sub).width(Length::Fixed(PICTURE)).ellipsize(ONE_LINE));
-    let button = button::custom(face).width(Length::Fixed(CARD)).padding(6).class(palette::card_button()).on_press(open);
+    let class = if chosen { palette::row(false, true) } else { palette::card_button() };
+    let button = button::custom(face).width(Length::Fixed(CARD)).padding(6).class(class).on_press(open);
     widget::mouse_area(button).on_right_press(menu).into()
 }
 
@@ -232,6 +243,8 @@ impl App {
         self.confirm_delete = None;
         self.prefs.capturing = None;
         self.section = section;
+        // the row under the pointer is gone; the next pointer move finds the new one
+        self.hover_item = None;
     }
 
     pub(super) fn open_page(&mut self, page: Page) {
@@ -330,7 +343,8 @@ impl App {
             let clear = button::custom(crate::icons::icon("edit-clear-symbolic", 16)).padding(8).class(theme::Button::Icon).name("Clear the search").on_press(Message::Search(String::new()));
             search = search.trailing_icon(clear.into());
         }
-        nav = nav.push(container(search).padding([0, 0, 6, 0]));
+        // the search stays above the list, so the list's scrollbar never covers it
+        let search_row = container(search).padding([0, 0, 6, 0]);
         nav = nav.push(entry(Section::ListenNow));
         nav = nav.push(heading("Browse"));
         for s in [Section::Genres, Section::Years, Section::Composers, Section::Folders] {
@@ -348,7 +362,7 @@ impl App {
         }
         nav = nav.push(side_entry("list-add-symbolic", "New playlist".to_string(), false, Message::NewPlaylist));
         let settings = container(entry(Section::Settings)).padding([8, 0, 0, 0]);
-        let page = column::with_capacity(3).push(scrollable(nav).height(Length::Fill)).push(palette::line()).push(settings);
+        let page = column::with_capacity(4).push(search_row).push(scrollable(nav).height(Length::Fill)).push(palette::line()).push(settings);
         container(lapin_ux_ui::a11y::group("Library", page)).width(Length::Fixed(230.0)).padding(8).into()
     }
 
@@ -385,6 +399,16 @@ impl App {
         songs.iter().filter_map(|&i| self.tracks.get(i)).find_map(|t| t.path.parent().and_then(|d| self.covers.get(d))).cloned()
     }
 
+    /// The album picture of the playing song, when it is in the library.
+    pub(super) fn playing_cover(&self) -> Option<widget::image::Handle> {
+        if self.on_radio() {
+            return None;
+        }
+        let target = &self.playing.as_ref()?.target;
+        let i = self.tracks.iter().position(|t| t.path.to_string_lossy() == target.as_str())?;
+        self.cover_of(&[i])
+    }
+
     fn tracks_at(&self, songs: &[usize]) -> Vec<&Track> {
         songs.iter().filter_map(|&i| self.tracks.get(i)).collect()
     }
@@ -398,24 +422,41 @@ impl App {
         Arc::new(self.tracks_at(songs).into_iter().map(Item::from).collect())
     }
 
-    fn album_card<'a>(&'a self, album: &'a Album) -> Element<'a, Message> {
+    /// An album card. `scope` names where it is shown, so the same album in two places is chosen separately.
+    fn album_card<'a>(&'a self, album: &'a Album, scope: &str) -> Element<'a, Message> {
         let sub = if album.artist.is_empty() { plural(album.tracks.len(), "song") } else { album.artist.clone() };
         let page = Page::Album(album.key.clone());
-        card(self.cover_of(&album.tracks), None, album.key.name.clone(), sub, Message::Open(page.clone()), Message::CardMenu(page))
+        // quoted as a list, so a ':' inside a name cannot make two albums one key
+        let fields = serde_json::to_string(&(&album.key.name, &album.key.artist, album.key.folder.display().to_string())).unwrap_or_default();
+        let key = format!("album:{scope}:{fields}");
+        let chosen = self.picked.as_deref() == Some(key.as_str());
+        let items = self.items_of(&album.tracks);
+        let card = card_chosen(self.cover_of(&album.tracks), None, album.key.name.clone(), sub, Message::PickOpen(key.clone(), page.clone()), Message::CardMenu(page), chosen);
+        draggable(card, key, items)
     }
 
     fn artist_card<'a>(&'a self, artist: &'a Group) -> Element<'a, Message> {
         let page = Page::Artist(artist.name.clone());
-        card(self.cover_of(&artist.tracks), None, artist.name.clone(), plural(artist.tracks.len(), "song"), Message::Open(page.clone()), Message::CardMenu(page))
+        let key = format!("artist:{}", artist.name);
+        let chosen = self.picked.as_deref() == Some(key.as_str());
+        let items = self.items_of(&artist.tracks);
+        let card = card_chosen(self.cover_of(&artist.tracks), None, artist.name.clone(), plural(artist.tracks.len(), "song"), Message::PickOpen(key.clone(), page.clone()), Message::CardMenu(page), chosen);
+        draggable(card, key, items)
     }
 
     /// A card per song. Each plays the list from its own place.
-    fn song_cards<'a>(&'a self, songs: &[usize]) -> Vec<Element<'a, Message>> {
+    fn song_cards<'a>(&'a self, songs: &[usize], scope: &str) -> Vec<Element<'a, Message>> {
         let items = self.items_of(songs);
         self.tracks_at(songs)
             .into_iter()
             .enumerate()
-            .map(|(i, t)| card(self.cover_of(&[songs[i]]), None, t.title.clone(), t.artist.clone(), Message::PlayList(items.clone(), i), Message::RowMenu(items[i].clone())))
+            .map(|(i, t)| {
+                let key = format!("card:{scope}:{}", items[i].target);
+                let chosen = self.picked.as_deref() == Some(key.as_str());
+                let single = Arc::new(vec![items[i].clone()]);
+                let card = card_chosen(self.cover_of(&[songs[i]]), None, t.title.clone(), t.artist.clone(), Message::PickItem(key.clone(), items.clone(), i), Message::RowMenu(items[i].clone()), chosen);
+                draggable(card, key, single)
+            })
             .collect()
     }
 
@@ -458,8 +499,8 @@ impl App {
             let target = items[i].target.clone();
             let pick = format!("{list}:{i}:{target}");
             let chosen = self.picked.as_deref() == Some(pick.as_str());
-            let play = button::custom(container(content).clip(true)).width(Length::Fill).padding([6, 10]).class(palette::row(self.is_playing(&target), chosen)).on_press(Message::PickItem(pick.clone(), items.clone(), i)).on_press_down(Message::TrackDown(items[i].clone()));
-            let play = cosmic::widget::mouse_area(play).on_enter(Message::HoverItem(Some((pick.clone(), items[i].clone())))).on_exit(Message::LeaveItem(pick)).on_right_press(Message::RowMenu(items[i].clone()));
+            let play = button::custom(container(content).clip(true)).width(Length::Fill).padding([6, 10]).class(palette::row(self.is_playing(&target), chosen)).on_press(Message::PickItem(pick.clone(), items.clone(), i));
+            let play = cosmic::widget::mouse_area(play).on_enter(Message::HoverItem(Some((pick.clone(), Arc::new(vec![items[i].clone()]))))).on_exit(Message::LeaveItem(pick)).on_right_press(Message::RowMenu(items[i].clone()));
             let star = button::icon(crate::icons::get(if fav { "starred-symbolic" } else { "non-starred-symbolic" }))
                 .name(if fav { "Remove from favourites" } else { "Add to favourites" })
                 .on_press(Message::ToggleFavourite(key));
@@ -564,7 +605,7 @@ impl App {
                 self.titled(title, None, self.cards_or_empty(cards))
             }
             Section::Albums => {
-                let cards: Vec<_> = self.catalog.albums.iter().filter(|a| self.shows(&a.tracks)).map(|a| self.album_card(a)).collect();
+                let cards: Vec<_> = self.catalog.albums.iter().filter(|a| self.shows(&a.tracks)).map(|a| self.album_card(a, "all-albums")).collect();
                 self.titled(title, None, self.cards_or_empty(cards))
             }
             Section::Songs => self.titled(title, Some(self.select_button()), self.track_rows("songs", self.visible_tracks(Kind::Audio))),
@@ -589,7 +630,13 @@ impl App {
             let cards: Vec<_> = groups
                 .iter()
                 .filter(|g| self.shows(&g.tracks))
-                .map(|g| card(self.cover_of(&g.tracks), None, g.name.clone(), plural(g.tracks.len(), "song"), Message::Open(page(g)), Message::CardMenu(page(g))))
+                .map(|g| {
+                    let key = format!("group:{}", g.name);
+                    let chosen = self.picked.as_deref() == Some(key.as_str());
+                    let items = self.items_of(&g.tracks);
+                    let card = card_chosen(self.cover_of(&g.tracks), None, g.name.clone(), plural(g.tracks.len(), "song"), Message::PickOpen(key.clone(), page(g)), Message::CardMenu(page(g)), chosen);
+                    draggable(card, key, items)
+                })
                 .collect();
             if cards.is_empty() {
                 self.empty(if self.scanning { "Looking for your music..." } else { "None of your music says yet." })
@@ -600,9 +647,13 @@ impl App {
         self.titled(title, None, content)
     }
 
-    fn folder_card<'a>(dir: &Path, name: String, songs: usize) -> Element<'a, Message> {
+    fn folder_card<'a>(&'a self, dir: &Path, name: String, songs: usize) -> Element<'a, Message> {
         let page = Page::Folder(dir.to_path_buf());
-        card(None, Some("folder-symbolic"), name, plural(songs, "song"), Message::Open(page.clone()), Message::CardMenu(page))
+        let key = format!("folder:{}", dir.display());
+        let items = self.items_of(&catalog::under(&self.tracks, dir));
+        let chosen = self.picked.as_deref() == Some(key.as_str());
+        let card = card_chosen(None, Some("folder-symbolic"), name, plural(songs, "song"), Message::PickOpen(key.clone(), page.clone()), Message::CardMenu(page), chosen);
+        draggable(card, key, items)
     }
 
     fn library_folders(&self) -> Element<'_, Message> {
@@ -612,13 +663,13 @@ impl App {
             .iter()
             .map(|dir| (dir.clone(), catalog::under(&self.tracks, dir).len()))
             .filter(|(_, n)| *n > 0)
-            .map(|(dir, n)| Self::folder_card(&dir, dir.file_name().map_or_else(|| dir.display().to_string(), |f| f.to_string_lossy().into_owned()), n))
+            .map(|(dir, n)| self.folder_card(&dir, dir.file_name().map_or_else(|| dir.display().to_string(), |f| f.to_string_lossy().into_owned()), n))
             .collect();
         self.cards_or_empty(cards)
     }
 
     fn recently_added(&self) -> Element<'_, Message> {
-        let albums: Vec<_> = self.catalog.recent_albums().into_iter().filter(|a| self.shows(&a.tracks)).take(ALBUM_SHELF).map(|a| self.album_card(a)).collect();
+        let albums: Vec<_> = self.catalog.recent_albums().into_iter().filter(|a| self.shows(&a.tracks)).take(ALBUM_SHELF).map(|a| self.album_card(a, "recent-shelf")).collect();
         let songs: Vec<usize> = self.catalog.recent.iter().copied().filter(|&i| self.tracks.get(i).is_some_and(|t| library::matches(t, &self.search))).take(LONG).collect();
         let mut parts = Vec::with_capacity(2);
         if !albums.is_empty() {
@@ -645,15 +696,15 @@ impl App {
         }
         let top = self.top_picks(SHELF);
         if !top.is_empty() {
-            parts.push(shelf_row("Top Picks", self.song_cards(&top), Some(Message::Open(Page::TopPicks))));
+            parts.push(shelf_row("Top Picks", self.song_cards(&top, "top-picks"), Some(Message::Open(Page::TopPicks))));
         }
         let mut played = catalog::recently_played(&self.tracks, &self.played);
         played.truncate(SHELF);
         if !played.is_empty() {
-            parts.push(shelf_row("Recently Played", self.song_cards(&played), Some(Message::Open(Page::RecentlyPlayed))));
+            parts.push(shelf_row("Recently Played", self.song_cards(&played, "recently-played"), Some(Message::Open(Page::RecentlyPlayed))));
         }
-        let albums: Vec<_> = self.catalog.recent_albums().into_iter().take(SHELF).map(|a| self.album_card(a)).collect();
-        let added = if albums.is_empty() { self.song_cards(&self.catalog.recent[..self.catalog.recent.len().min(SHELF)]) } else { albums };
+        let albums: Vec<_> = self.catalog.recent_albums().into_iter().take(SHELF).map(|a| self.album_card(a, "listen-now-albums")).collect();
+        let added = if albums.is_empty() { self.song_cards(&self.catalog.recent[..self.catalog.recent.len().min(SHELF)], "listen-now-songs") } else { albums };
         if !added.is_empty() {
             parts.push(shelf_row("Recently Added", added, Some(Message::Show(Section::RecentlyAdded))));
         }
@@ -728,7 +779,7 @@ impl App {
         let mut parts: Vec<Element<'a, Message>> = Vec::with_capacity(3);
         parts.extend(play_actions(self.items_of(&group.tracks)));
         if with_albums {
-            let albums: Vec<_> = self.catalog.albums_with(&group.tracks).into_iter().take(ALBUM_SHELF).map(|a| self.album_card(a)).collect();
+            let albums: Vec<_> = self.catalog.albums_with(&group.tracks).into_iter().take(ALBUM_SHELF).map(|a| self.album_card(a, "group-albums")).collect();
             if !albums.is_empty() {
                 parts.push(shelf_row("Albums", albums, None));
             }
@@ -746,7 +797,7 @@ impl App {
         let mut parts: Vec<Element<'a, Message>> = Vec::with_capacity(3);
         parts.extend(play_actions(self.items_of(&catalog::under(&self.tracks, dir))));
         if !folders.is_empty() {
-            let cards = folders.iter().map(|(d, n)| Self::folder_card(d, name(d), *n)).collect();
+            let cards = folders.iter().map(|(d, n)| self.folder_card(d, name(d), *n)).collect();
             parts.push(widget::flex_row(cards).row_spacing(16).column_spacing(16).into());
         }
         if !songs.is_empty() {
@@ -808,8 +859,8 @@ impl App {
                 let target = items[i].target.clone();
                 let key = format!("playlist:{id}:{i}:{target}");
                 let chosen = self.picked.as_deref() == Some(key.as_str());
-                let play = button::custom(content).width(Length::Fill).padding([6, 12]).class(palette::row(self.is_playing(&target), chosen)).on_press(Message::PickItem(key.clone(), items.clone(), i)).on_press_down(Message::TrackDown(items[i].clone()));
-                let play = cosmic::widget::mouse_area(play).on_enter(Message::HoverItem(Some((key.clone(), items[i].clone())))).on_exit(Message::LeaveItem(key)).on_right_press(Message::RowMenu(items[i].clone()));
+                let play = button::custom(content).width(Length::Fill).padding([6, 12]).class(palette::row(self.is_playing(&target), chosen)).on_press(Message::PickItem(key.clone(), items.clone(), i));
+                let play = cosmic::widget::mouse_area(play).on_enter(Message::HoverItem(Some((key.clone(), Arc::new(vec![items[i].clone()]))))).on_exit(Message::LeaveItem(key)).on_right_press(Message::RowMenu(items[i].clone()));
                 let up = button::icon(crate::icons::get("go-up-symbolic")).name("Move up").on_press_maybe((i > 0).then_some(Message::MoveSong(id, i, true)));
                 let down = button::icon(crate::icons::get("go-down-symbolic")).name("Move down").on_press_maybe((i < last).then_some(Message::MoveSong(id, i, false)));
                 let remove = button::icon(crate::icons::get("list-remove-symbolic")).name("Remove from playlist").on_press(Message::RemoveSong(id, i));

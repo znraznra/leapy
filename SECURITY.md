@@ -1,10 +1,10 @@
 # Security Policy
 
-Lapin Media Player plays the files and streams you choose, talks to mpv over a local socket, and listens to the desktop's media keys and sleep signals over D-Bus. Security problems matter here too. Thank you for helping keep it safe.
+Leapy plays the files and streams you choose, talks to mpv over a local socket, and listens to the desktop's media keys and sleep signals over D-Bus. Security problems matter here too. Thank you for helping keep it safe.
 
 ## Supported versions
 
-Lapin Media Player is still a preview, and only the latest code is supported.
+Leapy is still a preview, and only the latest code is supported.
 
 | Version | Supported |
 |---|---|
@@ -31,7 +31,7 @@ A partial report is fine. Send what you have, and add to it later.
 
 ## What to expect
 
-Lapin Media Player is maintained by volunteers, so these are goals, not guarantees:
+Leapy is maintained by volunteers, so these are goals, not guarantees:
 
 - A first reply within **7 days**.
 - A status update within **14 days**, saying whether it is confirmed and how serious we think it is.

@@ -156,6 +156,7 @@ pub(super) fn parse_time(text: &str) -> Option<f64> {
 }
 
 /// An address for a local path, as the file manager wants it.
+#[cfg(unix)]
 fn file_uri(path: &Path) -> String {
     use std::os::unix::ffi::OsStrExt;
     let mut uri = String::from("file://");
@@ -168,8 +169,19 @@ fn file_uri(path: &Path) -> String {
     uri
 }
 
-/// Opens the file's folder in Explorer with the file selected, or just the
-/// folder when no file manager answers.
+/// Opens the file's folder in Explorer with the file selected. Explorer wants
+/// the path in quotes after `/select,`, so the argument is passed as it is.
+#[cfg(windows)]
+pub(super) async fn show_in_folder(path: PathBuf) {
+    use std::os::windows::process::CommandExt;
+    let _ = std::process::Command::new("explorer")
+        .raw_arg(format!("/select,\"{}\"", path.display()))
+        .spawn();
+}
+
+/// Opens the file's folder in the file manager with the file selected, or just
+/// the folder when no file manager answers.
+#[cfg(unix)]
 pub(super) async fn show_in_folder(path: PathBuf) {
     let uri = file_uri(&path);
     let shown = async {
@@ -388,7 +400,7 @@ impl App {
                 check(picture, self.fullscreen, "Full screen", Message::Do(Action::Fullscreen)),
                 action("Close", Action::Quit),
             ],
-            MenuId::Help => vec![action("About Lapin Media Player", Action::About)],
+            MenuId::Help => vec![action("About Leapy", Action::About)],
             MenuId::Video => {
                 let mut list = self.transport_entries();
                 list.extend([
@@ -892,6 +904,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn paths_become_addresses_with_odd_characters_escaped() {
         assert_eq!(file_uri(Path::new("/m/A b#1%.mp3")), "file:///m/A%20b%231%25.mp3");

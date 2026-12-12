@@ -36,6 +36,11 @@ impl Popup {
 }
 
 /// A window of its own: the title bar to move it by and close it, then `body`.
+/// The app icon for the taskbar, as the main window has it.
+fn app_icon() -> Option<cosmic::iced::window::Icon> {
+    cosmic::iced::window::icon::from_rgba(include_bytes!("../windows/app/rabbit-256.rgba").to_vec(), 256, 256).ok()
+}
+
 pub(crate) fn frame<'a>(popup: Popup, title: String, close: Message, body: Element<'a, Message>) -> Element<'a, Message> {
     let name = container(text::body(title.clone()).size(13).font(cosmic::font::semibold())).padding([0, 0, 0, 10]).width(Length::Fill).height(Length::Fill).align_y(Alignment::Center);
     let drag = widget::mouse_area(name).on_press(Message::PopupDrag(popup));
@@ -53,7 +58,7 @@ pub(crate) fn frame<'a>(popup: Popup, title: String, close: Message, body: Eleme
         .class(palette::panel());
     let bar = lapin_ux_ui::a11y::group("Title bar", column::with_capacity(2).push(bar).push(palette::line()));
     let page = column::with_capacity(2).push(bar).push(container(body).width(Length::Fill).height(Length::Fill));
-    container(lapin_ux_ui::a11y::group(title, page)).class(palette::background()).width(Length::Fill).height(Length::Fill).into()
+    container(lapin_ux_ui::a11y::group(title, page)).class(palette::menu(0.0)).width(Length::Fill).height(Length::Fill).into()
 }
 
 /// The typed answer's field, so it can take the keyboard when its window opens.
@@ -87,11 +92,22 @@ impl App {
                         size,
                         min_size: Some(size),
                         max_size: Some(size),
-                        resizable: false,
+                        // Windows gives a window its rounded corners and soft shadow only while it
+                        // can be resized. The size is still fixed by the minimum and maximum.
+                        resizable: true,
                         minimizable: false,
                         // it draws its own title bar, as the player does
                         decorations: false,
+                        icon: app_icon(),
+                        #[cfg(unix)]
                         platform_specific: cosmic::iced::window::settings::PlatformSpecific { application_id: APP_ID.into(), ..Default::default() },
+                        // the same soft shadow and rounded corners as the main window
+                        #[cfg(windows)]
+                        platform_specific: cosmic::iced::window::settings::PlatformSpecific {
+                            undecorated_shadow: true,
+                            corner_preference: cosmic::iced::window::settings::platform::CornerPreference::Round,
+                            ..Default::default()
+                        },
                         ..Default::default()
                     });
                     *slot = Some((id, title.clone()));

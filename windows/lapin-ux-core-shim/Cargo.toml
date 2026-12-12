@@ -1,0 +1,13 @@
+[package]
+name = "lapin-ux-core-shim"
+description = "Stand-in for lapin-ux-core: the parts the player calls"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+# The player's code says `lapin_ux_core::...` on every platform; this crate provides it.
+[lib]
+name = "lapin_ux_core"
+
+[dependencies]

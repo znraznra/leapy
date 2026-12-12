@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
 #
-# CodeRabbit settings for Lapin Media Player. The rules it checks are the ones
+# CodeRabbit settings for Leapy. The rules it checks are the ones
 # in CLAUDE.md, so keep the two in step.
 
 language: en-US
@@ -39,8 +39,8 @@ reviews:
 
     - path: "packaging/**"
       instructions: |
-        `prepare()` must stay re-runnable. The library patches must come from the
-        Lapin UX commit pinned in `Cargo.toml`. Flag anything that could publish
+        `prepare()` must stay re-runnable and fetch only locked crates. Nothing
+        may come from Lapin UX or patch a library. Flag anything that could publish
         an unsigned or locally built package, or expose a signing key.
 
     - path: ".github/workflows/**"

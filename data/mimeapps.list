@@ -1,6 +1,6 @@
 # Default audio and video apps, shipped by leapy for every
 # desktop. The user's own ~/.config/mimeapps.list still wins over it.
-# Written by Lapin Media Player from Settings > File types.
+# Written by Leapy from Settings > File types.
 [Default Applications]
 audio/mpeg=dev.lapinux.Leapy.desktop
 audio/flac=dev.lapinux.Leapy.desktop

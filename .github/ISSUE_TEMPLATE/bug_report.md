@@ -1,6 +1,6 @@
 ---
 name: Bug report
-about: Something in Lapin Media Player doesn't work or looks wrong
+about: Something in Leapy doesn't work or looks wrong
 labels: bug
 ---
 

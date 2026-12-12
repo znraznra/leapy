@@ -230,10 +230,20 @@ impl App {
         self.awaiting_start = true;
     }
 
-    pub(super) fn play_station(&mut self, i: usize) {
-        if let Some(s) = self.stations.get(i).cloned() {
-            self.play_stream(s);
-            self.station = Some(i);
+    pub(super) fn play_station(&mut self, i: usize) -> Task<Message> {
+        let Some(s) = self.stations.get(i).cloned() else { return Task::none() };
+        let logo = s.logo.clone();
+        self.play_stream(s);
+        self.station = Some(i);
+        self.want_logo_if_missing(logo)
+    }
+
+    /// A station's logo is fetched when it plays and it is not on this computer yet.
+    fn want_logo_if_missing(&self, logo: String) -> Task<Message> {
+        if logo.is_empty() || self.radio.logos.contains_key(&logo) {
+            Task::none()
+        } else {
+            self.want_logo(logo)
         }
     }
 
@@ -304,10 +314,12 @@ impl App {
                 if let Some(found) = self.radio.results.get(i) {
                     let s = found.station();
                     match self.stations.iter().position(|x| x.url == s.url) {
-                        Some(saved) => self.play_station(saved),
+                        Some(saved) => return self.play_station(saved),
                         None => {
+                            let logo = s.logo.clone();
                             self.play_stream(s.clone());
                             self.radio.trying = Some((self.playback, s));
+                            return self.want_logo_if_missing(logo);
                         }
                     }
                 }
@@ -425,6 +437,11 @@ impl App {
                         Some(s) if s > i => Some(s - 1),
                         o => o,
                     };
+                    // the rows after it moved up, so a picked row is no longer where it was
+                    if self.picked.as_deref().is_some_and(|p| p.starts_with("station:")) {
+                        self.picked = None;
+                    }
+                    self.last_pick = None;
                     self.radio.form = None;
                     self.save_stations();
                 }
@@ -440,6 +457,14 @@ impl App {
                 if let Some(to) = to.filter(|to| i < self.stations.len() && *to < self.stations.len()) {
                     self.stations.swap(i, to);
                     self.station = swapped(self.station, i, to);
+                    // the pick follows its station
+                    let (a, b) = (format!("station:{i}"), format!("station:{to}"));
+                    if self.picked.as_deref() == Some(a.as_str()) {
+                        self.picked = Some(b);
+                    } else if self.picked.as_deref() == Some(b.as_str()) {
+                        self.picked = Some(a);
+                    }
+                    self.last_pick = None;
                     self.radio.form = None;
                     self.save_stations();
                 }
@@ -525,7 +550,7 @@ impl App {
         let mut line = row::with_capacity(6)
             .spacing(8)
             .align_y(Alignment::Center)
-            .push(button::custom(play).width(Length::Fill).padding([6, 12]).class(crate::palette::row(self.station == Some(i), false)).on_press(Message::PlayStation(i)));
+            .push(button::custom(play).width(Length::Fill).padding([6, 12]).class(crate::palette::row(self.station == Some(i), self.picked.as_deref() == Some(format!("station:{i}").as_str()))).on_press(Message::PickStation(i)));
         if movable {
             let last = self.stations.len() - 1;
             line = line

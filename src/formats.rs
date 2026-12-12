@@ -5,22 +5,28 @@
 //! writing it asks for an administrator password (through `pkexec`).
 
 use std::collections::{BTreeMap, BTreeSet};
+#[cfg(unix)]
 use std::io::Write;
+#[cfg(unix)]
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use std::process::{Command, Stdio};
 
 /// The defaults file every desktop reads (the shared `mimeapps.list` name).
 /// The package installs it, and only this player writes it, through Apply.
+#[cfg(unix)]
 pub const SYSTEM_FILE: &str = "/usr/share/applications/mimeapps.list";
 /// The desktop entry the defaults point at.
 const DESKTOP_ID: &str = "dev.lapinux.Leapy.desktop";
 /// The shared MIME database, which lists every known type and its file endings.
+#[cfg(unix)]
 const SHARED_TYPES: &str = "/usr/share/mime/types";
+#[cfg(unix)]
 const SHARED_GLOBS: &str = "/usr/share/mime/globs2";
 /// The header written at the top of the defaults file.
 const HEADER: &str = "# Default audio and video apps, shipped by leapy for every\n\
 # desktop. The user's own ~/.config/mimeapps.list still wins over it.\n\
-# Written by Lapin Media Player from Settings > File types.\n";
+# Written by Leapy from Settings > File types.\n";
 
 /// What is chosen before the person changes anything: the same types the
 /// package's defaults file names.
@@ -66,9 +72,44 @@ pub fn is_media(mime: &str) -> bool {
 /// Every audio and video type the system knows, with its file endings. When
 /// the shared database cannot be read, the defaults are all there is.
 pub fn formats() -> Vec<Format> {
-    let types = std::fs::read_to_string(SHARED_TYPES).unwrap_or_default();
-    let globs = std::fs::read_to_string(SHARED_GLOBS).unwrap_or_default();
+    #[cfg(unix)]
+    let (types, globs) = (
+        std::fs::read_to_string(SHARED_TYPES).unwrap_or_default(),
+        std::fs::read_to_string(SHARED_GLOBS).unwrap_or_default(),
+    );
+    // Windows has no shared MIME database read here: the list is the one below.
+    #[cfg(not(unix))]
+    let (types, globs) = (String::new(), WINDOWS_GLOBS.to_string());
     build(&types, &globs)
+}
+
+/// The file endings of the types Windows offers, in the same format as the
+/// shared `globs2` list. Each type's icon is in windows/icons.
+#[cfg(not(unix))]
+const WINDOWS_GLOBS: &str = "\
+50:audio/mpeg:*.mp3
+50:audio/flac:*.flac
+50:audio/ogg:*.oga
+50:audio/x-vorbis+ogg:*.ogg
+50:audio/x-wav:*.wav
+50:audio/mp4:*.m4a
+50:audio/aac:*.aac
+50:audio/opus:*.opus
+50:video/mp4:*.mp4
+50:video/mp4:*.m4v
+50:video/x-matroska:*.mkv
+50:video/webm:*.webm
+50:video/quicktime:*.mov
+50:video/x-msvideo:*.avi
+50:audio/x-mpegurl:*.m3u
+50:audio/x-mpegurl:*.m3u8
+50:audio/x-scpls:*.pls
+";
+
+/// The endings of each type on Windows, by type.
+#[cfg(windows)]
+pub fn windows_endings() -> BTreeMap<String, Vec<String>> {
+    endings_from_globs(WINDOWS_GLOBS)
 }
 
 /// The list the Settings page shows. The shipped defaults are always in it, even
@@ -153,10 +194,12 @@ pub fn associations(text: &str) -> BTreeSet<String> {
 /// The script pkexec runs as the administrator. The new file is written beside
 /// the old one and only renamed over it when complete, so a failed write leaves
 /// the old defaults in place. Only the path, passed as `$1`, is ever used.
+#[cfg(unix)]
 const WRITE_SCRIPT: &str = r#"cat > "$1.new" && mv -f "$1.new" "$1" || { rm -f "$1.new"; exit 1; }"#;
 
 /// Writes the shared defaults file through pkexec, which asks for the
 /// administrator password. Errors are shown to the person as they are.
+#[cfg(unix)]
 fn write_system(text: &str) -> Result<(), String> {
     let mut child = Command::new("pkexec")
         .args(["/bin/sh", "-c", WRITE_SCRIPT, "sh", SYSTEM_FILE])
@@ -236,6 +279,7 @@ fn push_missing(out: &mut Vec<String>, chosen: &BTreeSet<String>, seen: &BTreeSe
 /// The person's own mimeapps files that name apps for these types: the main
 /// one, and the desktop-specific one that COSMIC's file manager reads (named
 /// after the whole XDG_CURRENT_DESKTOP, lowercased) when it exists.
+#[cfg(unix)]
 pub fn user_files() -> Vec<PathBuf> {
     let config = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
@@ -254,6 +298,7 @@ pub fn user_files() -> Vec<PathBuf> {
 
 /// Updates one of the person's mimeapps files. Nothing is asked for: the file
 /// is in their own folder. It is only rewritten when something changes.
+#[cfg(unix)]
 fn write_user_file(path: &Path, chosen: &BTreeSet<String>) -> Result<(), String> {
     if chosen.is_empty() {
         return Ok(());
@@ -280,6 +325,7 @@ fn write_user_file(path: &Path, chosen: &BTreeSet<String>) -> Result<(), String>
 /// Makes the ticked types open in this player. The shared defaults file is
 /// written when it differs (pkexec asks for the password), and then the
 /// person's own mimeapps files are updated without asking.
+#[cfg(unix)]
 pub fn apply(chosen: &[String]) -> Result<(), String> {
     let wanted: BTreeSet<String> = chosen.iter().filter(|t| is_media(t)).cloned().collect();
     let current = std::fs::read_to_string(SYSTEM_FILE).map(|t| associations(&t)).unwrap_or_default();
@@ -290,6 +336,18 @@ pub fn apply(chosen: &[String]) -> Result<(), String> {
         write_user_file(&path, &wanted)?;
     }
     Ok(())
+}
+
+/// On Windows the types are registered for the player under the person's user
+/// hive, and Windows then offers the player in Default apps.
+#[cfg(windows)]
+pub fn apply(chosen: &[String]) -> Result<(), String> {
+    crate::file_types_windows::apply(chosen)
+}
+
+#[cfg(not(any(unix, windows)))]
+pub fn apply(_chosen: &[String]) -> Result<(), String> {
+    Err("Setting file types is not available on this system. Nothing was changed.".into())
 }
 
 #[cfg(test)]

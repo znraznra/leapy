@@ -23,7 +23,7 @@ const LIST_BYTES: u64 = 8_000_000;
 const LOGO_BYTES: u64 = 1_000_000;
 const LOGO_SIDE: u32 = 2048;
 /// Only the player's name and version: nothing about the user or the computer.
-const AGENT: &str = concat!("LapinMediaPlayer/", env!("CARGO_PKG_VERSION"));
+const AGENT: &str = concat!("Leapy/", env!("CARGO_PKG_VERSION"));
 
 const UNREACHABLE: &str = "The station directory could not be reached. Check the connection and try again.";
 const NO_CURL: &str = "The station directory needs the curl program, which is not installed.";
@@ -148,7 +148,10 @@ enum Failure {
 
 /// Runs curl and returns at most `limit` bytes; a longer answer is a failure.
 async fn curl(args: Vec<String>, limit: u64) -> Result<Vec<u8>, Failure> {
-    let mut child = tokio::process::Command::new("curl")
+    let mut command = tokio::process::Command::new("curl");
+    #[cfg(windows)]
+    command.creation_flags(crate::tags::NO_WINDOW);
+    let mut child = command
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Properties of a file, the statistics overlay, and editing the tags and the
-//! cover picture. Files are read with ffprobe. Tags are written with ffmpeg into
+//! cover picture. Files are read with libmpv. Tags are written with ffmpeg into
 //! a copy that is checked before it takes the file's place.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use serde_json::Value;
+use std::ffi::CString;
+
+use crate::mpv_ffi as ffi;
+use serde_json::{Value, json};
 
 use super::*;
 
@@ -94,16 +97,115 @@ fn size_text(bytes: u64) -> String {
     format!("{size:.1} {}", UNITS[unit])
 }
 
-/// What ffprobe says about one local file.
+/// What libmpv says about one local file, in the shape the panel reads (the
+/// fields ffprobe used to give: `format` and `streams`). A private libmpv handle
+/// opens the file with no picture and no sound, and is destroyed on every path.
 fn probe_json(path: &Path) -> Result<Value, String> {
-    let mut cmd = Command::new("ffprobe");
-    cmd.args(["-v", "error", "-protocol_whitelist", "file", "-print_format", "json", "-show_format", "-show_streams", "-i"]).arg(path);
-    match tags::run_limited(cmd, READ_SECONDS) {
-        Some((tags::Ran::Done, out)) => serde_json::from_slice(&out).map_err(|_| "The file could not be read.".to_string()),
-        Some((tags::Ran::TimedOut, _)) => Err("Reading the file took too long.".to_string()),
-        Some((tags::Ran::Failed, _)) => Err("The file could not be read.".to_string()),
-        None => Err("The file could not be read because ffprobe did not start.".to_string()),
+    let unreadable = "The file could not be read.".to_string();
+    let file = CString::new(path.to_string_lossy().as_bytes()).map_err(|_| unreadable.clone())?;
+    // SAFETY: a handle of our own, used on this thread only; every path below destroys it.
+    let h = unsafe { ffi::mpv_create() };
+    if h.is_null() {
+        return Err(ffi::load_error().unwrap_or_else(|| "libmpv could not start.".into()));
     }
+    let options = [("config", "no"), ("vo", "null"), ("ao", "null"), ("idle", "yes"), ("pause", "yes"), ("hwdec", "no"), ("osc", "no"), ("terminal", "no"), ("load-scripts", "no"), ("input-default-bindings", "no"),
+        // only the file itself is read: nothing it points to, and nothing over the network
+        ("access-references", "no"), ("ytdl", "no"), ("demuxer-lavf-o", "protocol_whitelist=[file]")];
+    for (k, v) in options {
+        let (key, value) = (CString::new(k).unwrap_or_default(), CString::new(v).unwrap_or_default());
+        // SAFETY: valid C strings, handle not yet initialised.
+        if unsafe { ffi::mpv_set_option_string(h, key.as_ptr(), value.as_ptr()) } < 0 {
+            // a limit that did not take would let the file reach further than itself
+            // SAFETY: handle created above and destroyed only here on this path.
+            unsafe { ffi::mpv_terminate_destroy(h) };
+            return Err(format!("The details could not be read safely (libmpv refused the option {k})."));
+        }
+    }
+    // SAFETY: handle created above and not yet destroyed.
+    if unsafe { ffi::mpv_initialize(h) } < 0 {
+        unsafe { ffi::mpv_terminate_destroy(h) };
+        return Err(ffi::load_error().unwrap_or_else(|| "libmpv could not start.".into()));
+    }
+    let mut argv = [c"loadfile".as_ptr(), file.as_ptr(), c"replace".as_ptr(), std::ptr::null()];
+    // SAFETY: argv is a NUL-terminated list of valid C strings that live for the call.
+    unsafe { ffi::mpv_command(h, argv.as_mut_ptr()) };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(READ_SECONDS);
+    let loaded = loop {
+        let left = deadline.saturating_duration_since(std::time::Instant::now()).as_secs_f64();
+        if left <= 0.0 {
+            break Err("Reading the file took too long.".to_string());
+        }
+        // SAFETY: the event is read before the next wait call.
+        let id = unsafe { (*ffi::mpv_wait_event(h, left)).event_id };
+        match id {
+            ffi::mpv_event_id_MPV_EVENT_FILE_LOADED => break Ok(()),
+            ffi::mpv_event_id_MPV_EVENT_END_FILE | ffi::mpv_event_id_MPV_EVENT_SHUTDOWN => break Err(unreadable.clone()),
+            _ => {}
+        }
+    };
+    let json = loaded.map(|()| {
+        let duration = node_prop(h, "duration");
+        let size = node_prop(h, "file-size");
+        let mut format = json!({
+            "format_long_name": node_prop(h, "file-format"),
+            "duration": duration,
+            "tags": node_prop(h, "metadata"),
+        });
+        if let (Some(d), Some(s)) = (duration.as_f64().filter(|d| *d > 0.0), size.as_f64()) {
+            format["bit_rate"] = json!(s * 8.0 / d);
+        }
+        json!({ "format": format, "streams": streams_from(&node_prop(h, "track-list")) })
+    });
+    // SAFETY: last use of the handle.
+    unsafe { ffi::mpv_terminate_destroy(h) };
+    json
+}
+
+/// One libmpv property as JSON (through its node form, so lists and maps keep their shape).
+fn node_prop(h: *mut ffi::mpv_handle, name: &str) -> Value {
+    let Ok(name) = CString::new(name) else { return Value::Null };
+    // SAFETY: a zeroed node is a valid out value; libmpv fills it, we read it and free it.
+    unsafe {
+        let mut node: ffi::mpv_node = std::mem::zeroed();
+        if ffi::mpv_get_property(h, name.as_ptr(), ffi::mpv_format_MPV_FORMAT_NODE, (&mut node as *mut ffi::mpv_node).cast()) < 0 {
+            return Value::Null;
+        }
+        let value = crate::video::node_value(&node);
+        ffi::mpv_free_node_contents(&mut node);
+        value
+    }
+}
+
+/// libmpv's track list as the streams ffprobe used to list.
+fn streams_from(tracks: &Value) -> Vec<Value> {
+    tracks
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|t| {
+            let kind = match t["type"].as_str()? {
+                "video" => "video",
+                "audio" => "audio",
+                "sub" => "subtitle",
+                _ => return None,
+            };
+            let frame_rate = t["demux-fps"].as_f64().filter(|f| *f > 0.0).map(|f| format!("{f}/1"));
+            Some(json!({
+                "codec_type": kind,
+                "codec_name": t["codec"],
+                // libmpv 0.37 and later name the codec's profile (High, Main 10, LC)
+                "profile": t["codec-profile"],
+                "width": t["demux-w"],
+                "height": t["demux-h"],
+                "avg_frame_rate": frame_rate,
+                "channels": t["demux-channel-count"],
+                "sample_rate": t["demux-samplerate"],
+                "bit_rate": t["demux-bitrate"],
+                "tags": { "language": t["lang"] },
+                "disposition": { "attached_pic": i32::from(t["albumart"].as_bool() == Some(true)) },
+            }))
+        })
+        .collect()
 }
 
 /// A value ffprobe gives as a number or as a string holding one.
@@ -356,8 +458,26 @@ fn read_properties(path: &Path) -> Result<Vec<(String, String)>, String> {
     if !meta.is_file() {
         return Err("Only files have details to show.".to_string());
     }
+    if is_playlist(path) {
+        return Err("A playlist has no media details of its own.".to_string());
+    }
     let json = probe_json(path)?;
     Ok(properties(path, meta.len(), &json))
+}
+
+/// A playlist names other files and addresses, which reading it for details
+/// would open: known by its ending or by how a text playlist begins.
+fn is_playlist(path: &Path) -> bool {
+    use std::io::Read;
+    let ending = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
+    if ending.is_some_and(|e| matches!(e.as_str(), "m3u" | "m3u8" | "pls" | "xspf" | "asx" | "wpl" | "cue" | "txt")) {
+        return true;
+    }
+    let mut start = [0u8; 16];
+    let read = std::fs::File::open(path).and_then(|mut f| f.read(&mut start)).unwrap_or(0);
+    let start = String::from_utf8_lossy(&start[..read]);
+    let start = start.trim_start_matches('\u{feff}').trim_start();
+    start.starts_with("#EXTM3U") || start.to_ascii_lowercase().starts_with("[playlist]")
 }
 
 fn read_fields(path: &Path) -> Result<Fields, String> {
@@ -389,11 +509,23 @@ fn picture_format(path: &Path) -> Result<&'static str, String> {
 /// A fingerprint of the sound, so that a rewritten file can be compared.
 fn audio_hash(path: &Path) -> Option<String> {
     let mut cmd = Command::new("ffmpeg");
+    crate::tags::hide_window(&mut cmd);
     cmd.args(["-v", "error", "-nostdin", "-protocol_whitelist", "file,pipe", "-i"]).arg(path);
     cmd.args(["-map", "0:a", "-c", "copy", "-f", "streamhash", "-hash", "md5", "-"]);
     let Some((tags::Ran::Done, out)) = tags::run_limited(cmd, WRITE_SECONDS) else { return None };
     let lines: Vec<&str> = std::str::from_utf8(&out).ok()?.lines().filter(|l| !l.starts_with('#')).collect();
     (!lines.is_empty()).then(|| lines.join("\n"))
+}
+
+/// How many pictures the file holds, as lofty reads them. lofty reads M4A covers,
+/// which libmpv does not list as a picture. Where lofty cannot read the file
+/// (Ogg FLAC, for one), the picture streams in libmpv's answer are counted.
+fn picture_count(path: &Path, json: &Value) -> usize {
+    use lofty::file::TaggedFileExt;
+    match crate::tags::read_tagged(path) {
+        Some(file) => file.tags().iter().map(|t| t.pictures().len()).sum(),
+        None => pictures(json),
+    }
 }
 
 fn pictures(json: &Value) -> usize {
@@ -409,11 +541,34 @@ impl Drop for Scratch {
     }
 }
 
+/// Whether the file has another name (a hard link).
+#[cfg(unix)]
+fn hard_linked(_path: &Path, meta: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    meta.nlink() > 1
+}
+
+/// On Windows the number of names comes from the file's own handle.
+#[cfg(windows)]
+fn hard_linked(path: &Path, _meta: &std::fs::Metadata) -> bool {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle};
+    let Ok(file) = std::fs::File::open(path) else { return false };
+    // SAFETY: the handle stays open for the call, and `info` is a valid out pointer.
+    let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+    let ok = unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) };
+    ok != 0 && info.nNumberOfLinks > 1
+}
+
+#[cfg(not(any(unix, windows)))]
+fn hard_linked(_path: &Path, _meta: &std::fs::Metadata) -> bool {
+    false
+}
+
 /// Writes the changed tags and the cover. The new file is made beside the old
 /// one and replaces it only after the sound, the tags and the pictures have been
 /// checked, so a failure leaves the file as it was.
 pub fn write_tags(path: &Path, changes: &[(Field, String)], cover: &Cover) -> Result<(), String> {
-    use std::os::unix::fs::MetadataExt;
     let unchanged = "The file was left as it was.";
     let gone = || "The file is no longer there.".to_string();
     let real = std::fs::canonicalize(path).map_err(|_| gone())?;
@@ -425,7 +580,7 @@ pub fn write_tags(path: &Path, changes: &[(Field, String)], cover: &Cover) -> Re
         return Err("The file is read only.".to_string());
     }
     // replacing it would break the link between the two names
-    if before.nlink() > 1 {
+    if hard_linked(&real, &before) {
         return Err("The file also exists under another name (a hard link), so it was not changed.".to_string());
     }
     let ext = extension(&real);
@@ -457,6 +612,7 @@ pub fn write_tags(path: &Path, changes: &[(Field, String)], cover: &Cover) -> Re
     let temp = Scratch(temp);
 
     let mut cmd = Command::new("ffmpeg");
+    crate::tags::hide_window(&mut cmd);
     cmd.args(["-v", "error", "-y", "-nostdin", "-protocol_whitelist", "file", "-i"]).arg(&real);
     if let Some((format, chosen)) = &picture {
         cmd.args(["-protocol_whitelist", "file", "-f", format, "-i"]).arg(chosen);
@@ -503,19 +659,22 @@ pub fn write_tags(path: &Path, changes: &[(Field, String)], cover: &Cover) -> Re
         }
     }
     let expected = match cover {
-        Cover::Keep => pictures(&old),
+        Cover::Keep => picture_count(&real, &old),
         Cover::Remove => 0,
         Cover::Set(_) => 1,
     };
-    if pictures(&new) != expected {
+    if picture_count(&temp.0, &new) != expected {
         return Err(failed());
     }
     let after = std::fs::metadata(&real).map_err(|_| gone())?;
     if after.len() != before.len() || after.modified().ok() != before.modified().ok() {
         return Err("The file changed while it was being saved, so it was left alone.".to_string());
     }
-    std::fs::set_permissions(&temp.0, before.permissions()).map_err(|_| failed())?;
-    std::fs::File::open(&temp.0).and_then(|f| f.sync_all()).map_err(|_| failed())?;
+    // Flushing to disk needs write access on Windows, so the copy is opened for writing
+    // before it takes the original's permissions, which may not let its owner write.
+    let copy = std::fs::OpenOptions::new().write(true).open(&temp.0).map_err(|_| failed())?;
+    copy.set_permissions(before.permissions()).and_then(|()| copy.sync_all()).map_err(|_| failed())?;
+    drop(copy);
     std::fs::rename(&temp.0, &real).map_err(|_| failed())
 }
 
@@ -1100,7 +1259,12 @@ mod tests {
             }
             tried += 1;
             let sound = audio_hash(&file).unwrap();
-            let width = |file: &Path| probe_json(file).unwrap()["streams"].as_array().unwrap().iter().find(|s| is_picture(s)).and_then(|s| s["width"].as_u64());
+            let width = |file: &Path| -> Option<u32> {
+                use lofty::file::TaggedFileExt;
+                let tagged = crate::tags::read_tagged(file)?;
+                let picture = tagged.tags().iter().flat_map(|t| t.pictures().iter()).next()?;
+                image::load_from_memory(picture.data()).ok().map(|i| i.width())
+            };
             for (cover, expect) in [(Cover::Set(jpg.clone()), Some(32)), (Cover::Set(png.clone()), Some(48))] {
                 write_tags(&file, &[], &cover).unwrap_or_else(|why| panic!("{ext}: {why}"));
                 assert_eq!(width(&file), expect, "{ext}");

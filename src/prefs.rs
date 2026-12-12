@@ -47,6 +47,7 @@ pub(super) enum Choice {
     ShotFormat,
     DoubleClick,
     Wheel,
+    Scaling,
 }
 
 /// An on or off setting that does not need the library read again.
@@ -63,7 +64,7 @@ pub(super) enum Flag {
 #[derive(Debug, Clone)]
 pub(super) enum Msg {
     Page(SettingsPage),
-    Cycle(Choice),
+    Pick(Choice, usize),
     Flip(Flag),
     /// A picture colour, and down (-1), up (1) or the usual value (0).
     Colour(usize, i8),
@@ -84,6 +85,9 @@ pub(super) enum Msg {
     AddLine,
     RemoveLine(usize),
     ImportConf,
+    /// Windows: opens the system's graphics settings.
+    #[cfg(windows)]
+    GraphicsSettings,
     UsualShotFolder,
     ChangeKey(&'static str),
     ResetKey(&'static str),
@@ -98,7 +102,8 @@ pub(super) enum Msg {
     /// Write the ticked types as the defaults.
     FormatsApply,
     /// How writing them went.
-    FormatsApplied(Result<(), String>),
+    /// Apply finished; `true` when the applied selection held no type.
+    FormatsApplied(bool, Result<(), String>),
 }
 
 /// What the Settings pages and the resume positions need to remember.
@@ -137,6 +142,57 @@ fn next_of(list: &[(&str, &str)], name: &str) -> String {
 }
 
 /// A small dim heading between groups of settings.
+/// The system's page for choosing which graphics card a program gets.
+#[cfg(windows)]
+fn open_graphics_settings() {
+    open_system_page("ms-settings:display-advancedgraphics");
+}
+
+/// Opens a page of the system's Settings. False when it could not be opened.
+#[cfg(windows)]
+fn open_system_page(address: &str) -> bool {
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    let wide = |s: &str| -> Vec<u16> { s.encode_utf16().chain(std::iter::once(0)).collect() };
+    let (verb, page) = (wide("open"), wide(address));
+    // SAFETY: both strings are NUL-terminated and live across the call.
+    let done = unsafe { ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), page.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL) };
+    // by this call's own rule, a result above 32 is success
+    done as isize > 32
+}
+
+/// What File types says it does. Linux sets the defaults itself.
+#[cfg(not(windows))]
+const FORMATS_NOTE: &str = "Tick the file types Leapy should open by default. Apply makes them the defaults for every desktop, and asks for an administrator password only to write the shared defaults file.";
+/// Here the system keeps the choice of default for the person, so Apply can only lead there.
+#[cfg(windows)]
+const FORMATS_NOTE: &str = "Tick the file types Leapy should offer to open, then press Apply. Settings opens on Leapy's page: click each type there and choose Leapy. The system doesn't let a program make that choice for you.";
+
+#[cfg(not(windows))]
+const FORMATS_APPLYING: &str = "Asking for the administrator password…";
+#[cfg(windows)]
+const FORMATS_APPLYING: &str = "Adding the ticked types…";
+
+/// What to say once Apply has written the ticked types.
+#[cfg(not(windows))]
+fn formats_applied(_none_ticked: bool) -> String {
+    "Saved. The file types you ticked now open in Leapy.".into()
+}
+
+/// Opens Leapy's own page under Default apps, where the person makes the choice.
+#[cfg(windows)]
+fn formats_applied(none_ticked: bool) -> String {
+    if none_ticked {
+        return "Removed. Leapy no longer offers to open any file type.".into();
+    }
+    let page = format!("ms-settings:defaultapps?registeredAppUser={}", crate::file_types_windows::REGISTERED_NAME);
+    if open_system_page(&page) {
+        "Not finished yet: in the Settings window, click each file type and choose Leapy.".into()
+    } else {
+        "Settings did not open. Open Settings > Apps > Default apps > Leapy and choose Leapy for each file type.".into()
+    }
+}
+
 fn heading<'a>(label: &'static str) -> Element<'a, Message> {
     container(crate::palette::caption(label).size(13).font(cosmic::font::semibold())).padding([8, 0, 0, 0]).into()
 }
@@ -151,25 +207,54 @@ fn setting<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message>
 }
 
 fn toggle<'a>(label: &'static str, on: bool, msg: Message) -> Element<'a, Message> {
-    setting(widget::toggler(on).label(label.to_string()).font(cosmic::font::semibold()).width(Length::Fill).on_toggle(move |_| msg.clone()))
-}
-
-fn choice<'a>(label: &'static str, value: &str, which: Choice) -> Element<'a, Message> {
-    pick(label, value.to_string(), Message::Pref(Msg::Cycle(which)))
-}
-
-/// A setting that goes round a list of values each time it is pressed.
-fn pick<'a>(label: &'static str, value: String, msg: Message) -> Element<'a, Message> {
-    let value = row::with_capacity(2).spacing(6).align_y(Alignment::Center).push(text::body(value)).push(crate::icons::icon("pan-down-symbolic", 12));
+    // The label is set like the other setting names, so every row shares one text size.
     setting(
         row::with_capacity(2)
             .spacing(16)
             .align_y(Alignment::Center)
             .push(crate::palette::strong(label).width(Length::Fill))
-            .push(button::custom(value).padding([4, 8]).class(crate::palette::field()).name(label).on_press(msg)),
+            .push(widget::toggler(on).on_toggle(move |_| msg.clone())),
     )
 }
 
+fn choice<'a>(label: &'static str, value: &str, which: Choice) -> Element<'a, Message> {
+    // A drop-down list: the value shows, and the list opens when it is pressed.
+    let items = choice_items(which);
+    let at = items.iter().position(|item| item == value);
+    setting(
+        row::with_capacity(2)
+            .spacing(16)
+            .align_y(Alignment::Center)
+            .push(crate::palette::strong(label).width(Length::Fill))
+            .push(widget::dropdown(items, at, move |i| Message::Pref(Msg::Pick(which, i))).width(Length::Fixed(200.0))),
+    )
+}
+
+/// The labels a choice offers, in the order `choose` takes them.
+fn choice_items(which: Choice) -> Vec<String> {
+    match which {
+        Choice::ReplayGain => names(&settings::REPLAYGAIN),
+        Choice::Speed => settings::SPEEDS.iter().map(|&v| video::speed_label(f64::from(v) / 100.0)).collect(),
+        Choice::Channels => names(&settings::CHANNELS),
+        Choice::Aspect => names(&video::ASPECTS),
+        Choice::Encoding => names(&video::ENCODINGS),
+        Choice::Cache => names(&settings::CACHES),
+        Choice::ShotFormat => names(&settings::SHOT_FORMATS),
+        Choice::DoubleClick => settings::DOUBLE_CLICKS.iter().map(|s| s.to_string()).collect(),
+        Choice::Wheel => settings::WHEELS.iter().map(|s| s.to_string()).collect(),
+        Choice::Scaling => video::SCALINGS.iter().map(|s| s.0.to_string()).collect(),
+    }
+}
+
+/// The names of a table of (name, value) pairs.
+fn names(list: &[(&str, &str)]) -> Vec<String> {
+    list.iter().map(|(name, _)| name.to_string()).collect()
+}
+
+/// The name at `i` in a table of (name, value) pairs.
+fn name_at(list: &[(&str, &str)], i: usize) -> Option<String> {
+    list.get(i).map(|(name, _)| name.to_string())
+}
 /// A value with buttons to lower it, raise it and put it back.
 fn step_row<'a>(label: &'static str, value: String, msg: impl Fn(i8) -> Msg) -> Element<'a, Message> {
     let lower = label.to_lowercase();
@@ -413,26 +498,63 @@ impl App {
         self.do_action(action)
     }
 
-    fn cycle(&mut self, which: Choice) {
+    /// Sets a choice to the option at `i`, as the drop-down list chose it.
+    fn choose(&mut self, which: Choice, i: usize) {
         match which {
-            Choice::ReplayGain => self.change_settings(|s| s.replaygain = next_of(&settings::REPLAYGAIN, &s.replaygain)),
-            Choice::Speed => {
-                self.change_settings(|s| {
-                    let at = settings::SPEEDS.iter().position(|v| *v == s.speed_percent);
-                    s.speed_percent = settings::SPEEDS[at.map_or(0, |i| (i + 1) % settings::SPEEDS.len())];
-                });
-                self.start_speed();
+            Choice::ReplayGain => {
+                if let Some(name) = name_at(&settings::REPLAYGAIN, i) {
+                    self.change_settings(|s| s.replaygain = name);
+                }
             }
-            Choice::Channels => self.change_settings(|s| s.channels = next_of(&settings::CHANNELS, &s.channels)),
-            Choice::Aspect => self.change_settings(|s| s.aspect = next_of(&video::ASPECTS, &s.aspect)),
-            Choice::Encoding => self.change_settings(|s| s.encoding = next_of(&video::ENCODINGS, &s.encoding)),
-            Choice::Cache => self.change_settings(|s| s.cache = next_of(&settings::CACHES, &s.cache)),
-            Choice::ShotFormat => self.change_settings(|s| s.shot_format = next_of(&settings::SHOT_FORMATS, &s.shot_format)),
-            Choice::DoubleClick => self.change_settings(|s| s.double_click = settings::next_name(&settings::DOUBLE_CLICKS, &s.double_click).to_string()),
-            Choice::Wheel => self.change_settings(|s| s.wheel = settings::next_name(&settings::WHEELS, &s.wheel).to_string()),
+            Choice::Speed => {
+                if let Some(&percent) = settings::SPEEDS.get(i) {
+                    self.change_settings(|s| s.speed_percent = percent);
+                    self.start_speed();
+                }
+            }
+            Choice::Channels => {
+                if let Some(name) = name_at(&settings::CHANNELS, i) {
+                    self.change_settings(|s| s.channels = name);
+                }
+            }
+            Choice::Aspect => {
+                if let Some(name) = name_at(&video::ASPECTS, i) {
+                    self.change_settings(|s| s.aspect = name);
+                }
+            }
+            Choice::Encoding => {
+                if let Some(name) = name_at(&video::ENCODINGS, i) {
+                    self.change_settings(|s| s.encoding = name);
+                }
+            }
+            Choice::Cache => {
+                if let Some(name) = name_at(&settings::CACHES, i) {
+                    self.change_settings(|s| s.cache = name);
+                }
+            }
+            Choice::ShotFormat => {
+                if let Some(name) = name_at(&settings::SHOT_FORMATS, i) {
+                    self.change_settings(|s| s.shot_format = name);
+                }
+            }
+            Choice::DoubleClick => {
+                if let Some(name) = settings::DOUBLE_CLICKS.get(i) {
+                    self.change_settings(|s| s.double_click = name.to_string());
+                }
+            }
+            Choice::Wheel => {
+                if let Some(name) = settings::WHEELS.get(i) {
+                    self.change_settings(|s| s.wheel = name.to_string());
+                }
+            }
+            Choice::Scaling => {
+                if let Some(name) = video::SCALINGS.get(i).map(|s| s.0.to_string()) {
+                    self.change_settings(|s| s.scaling = name);
+                    self.apply_picture_settings();
+                }
+            }
         }
     }
-
     /// Saves the Advanced page's lines and sends the engines the new ones.
     fn set_advanced(&mut self, list: Vec<String>) {
         let before = advanced::options(&self.settings.advanced);
@@ -480,7 +602,7 @@ impl App {
                 self.prefs.page = page;
                 self.prefs.capturing = None;
             }
-            Msg::Cycle(which) => self.cycle(which),
+            Msg::Pick(which, i) => self.choose(which, i),
             Msg::Flip(flag) => {
                 if flag == Flag::Gapless {
                     // a song handed over ahead of time would still follow without a gap
@@ -551,6 +673,8 @@ impl App {
                 }
             }
             Msg::ImportConf => self.import_conf(),
+            #[cfg(windows)]
+            Msg::GraphicsSettings => open_graphics_settings(),
             Msg::UsualShotFolder => self.change_settings(|s| s.shot_folder.clear()),
             Msg::ChangeKey(id) => self.prefs.capturing = Some(id),
             Msg::ResetKey(id) => {
@@ -597,16 +721,18 @@ impl App {
                 }
                 self.prefs.applying = true;
                 let chosen = self.settings.file_types.clone();
-                self.prefs.formats_status = Some("Asking for the administrator password…".into());
+                let none = chosen.is_empty();
+                self.prefs.formats_status = Some(FORMATS_APPLYING.into());
                 return Task::future(async move {
                     let result = tokio::task::spawn_blocking(move || crate::formats::apply(&chosen)).await.unwrap_or_else(|e| Err(e.to_string()));
-                    cosmic::Action::App(Message::Pref(Msg::FormatsApplied(result)))
+                    cosmic::Action::App(Message::Pref(Msg::FormatsApplied(none, result)))
                 });
             }
-            Msg::FormatsApplied(result) => {
+            Msg::FormatsApplied(none, result) => {
                 self.prefs.applying = false;
+                // the message speaks of what was applied, not of a later change to the ticks
                 self.prefs.formats_status = Some(match result {
-                    Ok(()) => "Saved. The file types you ticked now open in Lapin Media Player.".into(),
+                    Ok(()) => formats_applied(none),
                     Err(why) => why,
                 });
             }
@@ -717,13 +843,21 @@ impl App {
         let s = &self.settings;
         let mut out = vec![
             toggle("Use the graphics card to play video", s.gpu_video, Message::Toggle(Switch::GpuVideo)),
-            toggle("Send video straight to the screen (experimental)", s.direct_video, Message::Toggle(Switch::DirectVideo)),
-            note("Needs the graphics card switch above. Turn it off if video looks wrong. While it works, Video scaling has no effect."),
             toggle("Smooth interlaced video", s.deinterlace, Message::Toggle(Switch::Deinterlace)),
-            pick("Video scaling", video::SCALINGS[video::scaling_index(&s.scaling)].0.to_string(), Message::CycleScaling),
+            choice("Video scaling", video::SCALINGS[video::scaling_index(&s.scaling)].0, Choice::Scaling),
             choice("Picture shape", video::ASPECTS[settings::index_of(&video::ASPECTS, &s.aspect)].0, Choice::Aspect),
             heading("Colour"),
         ];
+        #[cfg(windows)]
+        {
+            let drawn = match &self.drawer {
+                Some(card) if s.gpu_video => format!("Video is drawn by {card}."),
+                _ => "Video is drawn by the processor.".to_string(),
+            };
+            out.insert(1, note(drawn));
+            out.insert(2, crate::palette::plain("Choose the graphics card").on_press(Message::Pref(Msg::GraphicsSettings)).into());
+            out.insert(3, note("Opens the system's graphics settings, where you can pick a card for Leapy. Restart Leapy afterwards."));
+        }
         let colours = s.picture_colours();
         for (i, colour) in video::COLOURS.iter().enumerate() {
             out.push(step_row(colour.name(), video::colour_label(colours[i]), move |dir| Msg::Colour(i, dir)));
@@ -790,7 +924,7 @@ impl App {
         let total = self.prefs.formats.len();
         let mut out = vec![heading("Opened by default")];
         out.push(note(format!(
-            "Tick the file types Lapin Media Player should open by default. Apply makes them the defaults for every desktop, and asks for an administrator password only to write the shared defaults file. {} of {total} ticked.",
+            "{FORMATS_NOTE} {} of {total} ticked.",
             chosen.len()
         )));
         out.push(setting(
@@ -815,7 +949,13 @@ impl App {
         let switches = self.prefs.formats.iter().fold(column::with_capacity(total).spacing(6), |col, f| {
             let on = chosen.contains(&f.mime);
             let mime = f.mime.clone();
-            col.push(setting(widget::toggler(on).label(f.label()).width(Length::Fill).on_toggle(move |v| Message::Pref(Msg::Format(mime.clone(), v)))))
+            col.push(setting(
+                row::with_capacity(2)
+                    .spacing(16)
+                    .align_y(Alignment::Center)
+                    .push(crate::palette::strong(f.label()).width(Length::Fill))
+                    .push(widget::toggler(on).on_toggle(move |v| Message::Pref(Msg::Format(mime.clone(), v)))),
+            ))
         });
         out.push(lapin_ux_ui::a11y::group("File types", switches));
         out
@@ -829,7 +969,7 @@ impl App {
                 .on_input(|v| Message::Pref(Msg::UserAgent(v)))
                 .width(Length::Fill)
                 .into(),
-            note("A cleared name takes full effect the next time Media Player starts."),
+            note("A cleared name takes full effect the next time Leapy starts."),
         ]
     }
 
@@ -897,7 +1037,7 @@ impl App {
         );
         out.push(crate::palette::plain("Copy my mpv settings").on_press(Message::Pref(Msg::ImportConf)).into());
         out.push(note("Reads your mpv.conf and adds its options here. The file is not changed."));
-        out.push(note("A removed option takes full effect the next time Media Player starts."));
+        out.push(note("A removed option takes full effect the next time Leapy starts."));
         out
     }
 }
