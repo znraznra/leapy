@@ -2,11 +2,11 @@
 
 [Back to the README](../README.md) · [Technical reference](TECHNICAL.md)
 
-Leapy is a single Rust program built on the Lapin UX crates (`lapin-ux-ui` for the widgets and `lapin-ux-core` for shared logic). It plays through two engines:
+Leapy is one Rust program. It uses the Lapin UX crates: `lapin-ux-ui` for the widgets and `lapin-ux-core` for shared logic. Leapy plays media through two engines:
 
-- **libmpv inside the process** for music, radio and the video fallback. A thread named `lapin-audio` owns a libmpv handle with no picture. No separate `mpv` program runs. A codec crash inside libmpv closes the whole window; that is the accepted trade-off.
-- **libmpv inside the process** for video in the window. A thread named `lapin-video` owns the mpv handle and the render context.
+- **Audio engine.** libmpv runs inside the process. It plays music, radio and the video fallback. A thread named `lapin-audio` owns a libmpv handle that has no picture. No separate `mpv` program runs. A codec crash inside libmpv closes the whole window. This is the accepted trade-off.
+- **Video engine.** libmpv also runs inside the process for video in the window. A thread named `lapin-video` owns the mpv handle and the render context.
 
-Both engines report through the same event type, so the rest of the player does not care which one is playing. The MPRIS service (`mpris.rs`) and the window are the only owners of playback state.
+Both engines report through the same event type. The rest of the player does not know which engine plays. Only the MPRIS service (`mpris.rs`) and the window own the playback state.
 
-Details for each part are in the [technical reference](TECHNICAL.md).
+The [technical reference](TECHNICAL.md) gives the details of each part.

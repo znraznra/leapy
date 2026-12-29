@@ -4,39 +4,79 @@
 
 ## Two views
 
-- **Music library**: a search box and a sidebar with Listen Now, Browse (Genres, Years, Composers, Folders), Radio, Library (Recently Added, Artists, Albums, Songs, Favourite Songs, Videos, Made for You), your Playlists and Settings, plus a transport bar (previous, play/pause, next, shuffle, repeat, seek, volume, output device, queue). Below 900 px wide the bar takes the mini player's layout: play controls, the now-playing card, mute and the volume slider, with the output device and queue buttons left out (both stay in the View menu). The window cannot be made narrower than 720 px. Cards show album pictures, or a coloured tile where there is none. Song lists show a header row with Title, Album and Time columns; the time comes from the file. Dragging the edges between the column headings makes Album and Time wider or narrower, Title takes the rest, and the widths are saved (`settings.json`). Every cell stays on one line and ends in "…" when it does not fit.
-- **Video mode**: Videos lists the video files found; playing one shows the picture inside the window (see below) with the playlist beside it.
+- **Music library.** This view has a search box, a sidebar and a transport bar.
+  - The sidebar has these items: Listen Now, Browse (Genres, Years, Composers, Folders), Radio, Library (Recently Added, Artists, Albums, Songs, Favourite Songs, Videos, Made for You), your Playlists and Settings.
+  - The transport bar has these controls: previous, play/pause, next, shuffle, repeat, seek, volume, output device and queue.
+  - When the window is less than 900 px wide, the bar uses the layout of the mini player. It has the play controls, the now-playing card, mute and the volume slider. It does not have the output device and queue buttons. Both stay in the View menu.
+  - You cannot make the window narrower than 720 px.
+  - Cards show album pictures. If an album has no picture, the card shows a coloured tile.
+  - Song lists have a header row with the columns Title, Album and Time. The time comes from the file.
+  - You can drag the edges between the column headings to make Album and Time wider or narrower. Title takes the space that is left. The player saves the widths in `settings.json`.
+  - Every cell stays on one line. It ends in "…" when the text does not fit.
+- **Video mode.** The Videos page lists the video files that the player found. When you play one, the picture shows inside the window (see Engine and video), with the playlist beside it.
 
 ## Music pages
 
-- Listen Now has shelves for Top Picks, Recently Played and Recently Added. "See all" opens the whole list, and Back returns.
-- Albums, artists, genres, years, composers and folders each open their own page with Play, Shuffle and Add to playlist. Albums are grouped by album name and album artist, so two albums with the same name stay apart, also when their files share a folder. Their songs are in disc and track order; the disc comes from the tag, or from a disc folder such as CD1.
-- Playlists are listed in the sidebar. A playlist page plays, shuffles, renames and deletes it (deleting asks first), and moves or removes songs. Songs are added from a song row or a whole page. Playlists are kept in `playlists.json` in the player's folder; if that file cannot be read the player says so and does not write over it.
-- Genre, year, composer, album artist, disc and track number come from the tags. Length comes from the same file probe as the tags, and fills the Time column. Without tags, or with tag reading switched off, those lists stay empty and the Time column is blank. The first start after this change reads the tags again, because the cache format changed.
-- Searching shows matching songs.
+- **Listen Now** has shelves for Top Picks, Recently Played and Recently Added. "See all" opens the whole list. Back returns.
+- **Albums, artists, genres, years, composers and folders** each open their own page. The page has Play, Shuffle and Add to playlist.
+  - The player groups albums by album name and album artist. Two albums with the same name stay apart, also when their files are in the same folder.
+  - The songs are in disc and track order. The disc comes from the tag, or from a disc folder such as CD1.
+- **Playlists** are in the sidebar. A playlist page can play, shuffle, rename and delete the playlist. Delete asks first. The page can also move or remove songs.
+  - You add songs from a song row or from a whole page.
+  - The player keeps playlists in `playlists.json` in its own folder. If the player cannot read that file, it tells you and does not write over the file.
+- **Tags.** Genre, year, composer, album artist, disc and track number come from the tags. The length comes from the same file probe as the tags, and it fills the Time column. If a file has no tags, or if tag reading is off, those lists stay empty and the Time column is blank. The first start after this change reads the tags again, because the cache format changed.
+- **Search** shows the matching songs.
 
-The window follows the system light or dark theme. Buttons, text and the selection colour come from COSMIC. The background and card surfaces are fixed colours from the prototype in dark mode and a matching light set (`src/palette.rs`).
-
+The window follows the light or dark theme of the system. Buttons, text and the selection colour come from COSMIC. The background and card surfaces use fixed colours (`src/palette.rs`). In dark mode they come from the prototype. A matching light set is also available.
 
 ## How it works
 
-- The scan walks Music and Videos in the background and builds the library from file names and folders (artist and album from the folder layout). Music tags are then read in the background and replace those names, and covers are looked up (see "Dialogs, tags, covers and Settings"). The library folders are watched, so a file or folder added, changed or removed in them shows without a restart (`src/folder_watch.rs`). The library is read again once the folders have been quiet for 2 seconds, or after 10 seconds of continuous change, so a long copy shows as it goes. A change during a scan waits for that scan to finish, then the library is read once more. A re-read that finds the same files changes nothing; Look again in Settings reads every file's tags again. Temporary download files (`.tmp`, `.part`, `.crdownload`) do not trigger a re-read. Tags mpv reports while a file plays are shown in the transport bar and the desktop's media controls.
-- The queue beside the page lists each entry as "title - artist" (the title alone without an artist, the file name without tags), cut short with an ellipsis, with its length at the right. Names and lengths come from the library; files outside it are read once in the background, and a stream shows the name it came with and no length. Dragging the queue's left edge resizes it, between 200 px and half the window (640 px at most), and the width is saved as `queue_width` in `settings.json`.
-- Open and import/export ask for a path or address in a strip above the transport bar. `.m3u` and `.pls` playlists load; the queue exports as `.m3u`.
-- Open takes a path, `~/...`, a `file://` address (percent codes are decoded) or a web address. Relative paths are resolved against the current folder, and an exported playlist always holds absolute paths. Playlists keep `=` in plain `.m3u` paths, apply `.pls` rules only inside `[playlist]`, and drop entries with a web address that is not http, https, mms, rtmp or rtsp. A target with a line break is refused on export.
-- Files, folders and web links dragged from a file manager or browser (`text/uri-list`) can be dropped on the window. Dropped anywhere they replace the queue and play, like Open; dropped on the queue they are added to its end, and start at once if nothing is playing. Folders are searched for music and videos, files the player cannot play are left out, and the drop is always a copy, so the file manager never moves or deletes the files.
-- Files with names that are not valid UTF-8 are skipped by the scan, and the player shows how many entries it could not read.
-- A file that fails to open is skipped; when every queue item fails in a row playback stops with a notice instead of cycling. Repeat One does not replay a failed file. mpv's end-of-file event for the file being replaced is ignored, so changing tracks never skips one. A refused seek (for example in a live stream) puts the position back and shows a notice. Streams are not counted in play counts.
-- If the stations file cannot be read, the player shows a notice and does not overwrite it; a missing file just means no stations yet.
-- Play counts are kept in `~/.config/dev.lapinux.Leapy/plays.json` and the time each file was last played in `played.json` beside it. They drive Listen Now and Made for You, and clearing the play history removes both. If they cannot be saved, the player says so. Stations are saved in the same folder, written atomically.
-- Icon-only buttons have accessible names and the surfaces are grouped with `lapin_ux_ui::a11y::group`.
-
+- **Scan.** The scan walks Music and Videos in the background. It builds the library from file names and folders (artist and album come from the folder layout). Then the player reads the music tags in the background. The tags replace those names. The player also looks up covers (see "Dialogs, tags, covers and Settings").
+- **Folder watch.** The player watches the library folders (`src/folder_watch.rs`). A file or folder that you add, change or remove shows without a restart.
+  - The player reads the library again when the folders have been quiet for 2 seconds. It also reads the library again after 10 seconds of continuous change, so a long copy shows as it goes.
+  - A change during a scan waits for that scan to end. Then the player reads the library one more time.
+  - If a new read finds the same files, nothing changes. "Look again" in Settings reads the tags of every file again.
+  - Temporary download files (`.tmp`, `.part`, `.crdownload`) do not cause a new read.
+  - The transport bar and the media controls of the desktop show the tags that mpv reports while a file plays.
+- **Queue.** The queue beside the page lists each entry as "title - artist". If an entry has no artist, the list shows the title alone. If a file has no tags, the list shows the file name. The player cuts long text short with an ellipsis. The length of the entry is at the right.
+  - The names and lengths come from the library. The player reads files outside the library one time in the background. A stream shows the name that it came with, and no length.
+  - You can drag the left edge of the queue to change its width. The width is between 200 px and half the window (640 px at most). The player saves the width as `queue_width` in `settings.json`.
+- **Open, import and export.** These actions ask for a path or an address in a strip above the transport bar. The player loads `.m3u` and `.pls` playlists. The queue exports as `.m3u`.
+  - Open takes a path, `~/...`, a `file://` address (the player decodes percent codes) or a web address.
+  - The player resolves relative paths against the current folder. An exported playlist always has absolute paths.
+  - Playlists keep `=` in plain `.m3u` paths. The player applies `.pls` rules only inside `[playlist]`. It drops entries that have a web address that is not http, https, mms, rtmp or rtsp.
+  - The player refuses to export a target that has a line break.
+- **Drag and drop.** You can drop files, folders and web links (`text/uri-list`) from a file manager or a browser on the window.
+  - If you drop them anywhere on the window, they replace the queue and play, like Open.
+  - If you drop them on the queue, the player adds them to the end of the queue. They start at once if nothing plays.
+  - The player searches folders for music and videos. It leaves out files that it cannot play.
+  - The drop is always a copy, so the file manager never moves or deletes the files.
+- **Errors.**
+  - The scan skips files with names that are not valid UTF-8. The player shows how many entries it could not read.
+  - The player skips a file that fails to open. If every item in the queue fails in a row, playback stops with a notice. It does not cycle.
+  - Repeat One does not play a failed file again.
+  - The player ignores the end-of-file event of mpv for the file that it replaces. A change of track therefore never skips a track.
+  - If the engine refuses a seek (for example in a live stream), the player puts the position back and shows a notice.
+  - The player does not count streams in play counts.
+  - If the player cannot read the stations file, it shows a notice and does not overwrite the file. A missing file only means that there are no stations yet.
+- **Play counts.** The player keeps play counts in `~/.config/dev.lapinux.Leapy/plays.json`. It keeps the time that each file last played in `played.json` in the same folder. These files drive Listen Now and Made for You. When you clear the play history, the player removes both files. If the player cannot save them, it tells you. The player saves stations in the same folder, and writes them atomically.
+- **Screen readers.** Icon-only buttons have accessible names. The surfaces are in groups with `lapin_ux_ui::a11y::group`.
 
 ## Favourites, output device, mini player
 
-- Favourite Songs: a star on every song row and on the transport card. The list is kept in `~/.config/dev.lapinux.Leapy/favourites.json`.
-- Output device: the headphones button (or View, Output device) drops a list down under the button, over the page, of the outputs mpv finds (`audio-device-list`); picking one switches with `audio-device` and closes the list, as do Escape and a press outside it. Long names are cut short with an ellipsis, and the list scrolls when the window is too short to show it whole. The choice is saved in `output-device` in the player's own folder and applied when mpv starts. It never touches the desktop's sound settings.
-- Mini player: View, Mini player (or the box button in the title bar) shrinks the window to the title bar and the transport bar, with nothing below. Notices and errors don't show there: only their sound plays, and the full player's status bar shows them. The bar keeps play controls, the now-playing card, a mute button and the volume slider; the queue and output device buttons are left out, as in a window narrower than 900 px. The title bar has the box button (back to the full player), minimise and close; the mini player cannot be maximised, so the maximise button and double-click to maximise come back only with the full player. If a typed path is needed (a file dialog cannot open), its small window opens over the mini player.
-- Resizing for the mini player: COSMIC flags floating windows as tiled when it clips their corners, and the toolkit then drops the app's own resize. So `src/sizer.rs` asks for the size from inside the view (libcosmic's `request_logical_window_size`, which also fixes the window's minimum and maximum to it), and the player keeps those limits until the window reaches the size, or 2 seconds at most, then sets the usual ones again. The sizer reports the size it asked for, so when a second switch comes before the first request goes out, the newer size is still asked for. Lapin UX's compositor (`lapin-ux-comp` 0013, znraznra/lapin-ux#262) moves a floating window into its new limits; elsewhere the plain resize still works.
-
-- **Choosing tracks.** A single click on a track in a list or the queue highlights it and does not play it. A second press on the same row within half a second plays the list from that track. Dragging a track from a list onto the queue, on the right of the window, adds it to the end of the queue (when nothing plays, it starts). Cards work the same way. A single click highlights an album, artist, genre, year, composer, folder, song card or station. A double-click plays a song card or a station, and opens an album, artist, genre, year, composer or folder. Dragging any card onto the queue adds all of its songs; the drag label shows the name, or the song count for a card, and reads "Add to queue" over the queue. The queue's heading has a Clear button while the queue has items. The Play buttons above a list are unchanged.
+- **Favourite Songs.** Every song row and the transport card has a star. The player keeps the list in `~/.config/dev.lapinux.Leapy/favourites.json`.
+- **Output device.** The headphones button (or View, Output device) opens a list under the button, over the page. The list shows the outputs that mpv finds (`audio-device-list`).
+  - When you pick an output, the player switches with `audio-device` and closes the list. Escape, or a press outside the list, also closes it.
+  - The player cuts long names short with an ellipsis. The list scrolls when the window is too short to show all of it.
+  - The player saves the choice in `output-device` in its own folder. It applies the choice when mpv starts.
+  - The player never changes the sound settings of the desktop.
+- **Mini player.** View, Mini player (or the box button in the title bar) makes the window as small as the title bar and the transport bar. Nothing shows below them.
+  - Notices and errors do not show there. Only their sound plays. The status bar of the full player shows them.
+  - The bar keeps the play controls, the now-playing card, a mute button and the volume slider. The queue and output device buttons are not there, as in a window that is less than 900 px wide.
+  - The title bar has the box button (back to the full player), minimise and close.
+  - You cannot maximise the mini player. The maximise button and the double-click to maximise come back only with the full player.
+  - If a typed path is necessary (when a file dialog cannot open), its small window opens over the mini player.
+- **Resize for the mini player.** COSMIC flags floating windows as tiled when it clips their corners. The toolkit then drops the own resize of the app. For this reason, `src/sizer.rs` asks for the size from inside the view. It uses `request_logical_window_size` of libcosmic, which also sets the minimum and maximum of the window to that size.
+  - The player keeps those limits until the window reaches the size, or for 2 seconds at most. Then it sets the usual limits again.
+  - The sizer reports the size that it asked for. If a second switch comes before the first request goes out, the player still asks for the newer size.
+  - The compositor of Lapin UX (`lapin-ux-comp` 0013, znraznra/lapin-ux#262) moves a floating window into its new limits. On other compositors, the plain resize still works.

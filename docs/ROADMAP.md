@@ -2,14 +2,19 @@
 
 [Back to the README](../README.md) · [Technical reference](TECHNICAL.md) · [Work log](WORKLOG.md)
 
-The player is feature complete for what it ships. Most of the work left is checking on real hardware (see [testing status](technical/testing-status.md)).
+The player has all the features that it ships with. Most of the remaining work is to test them on real hardware. See [testing status](technical/testing-status.md).
 
-## Still to build
+## Not built yet
 
-- **Always on top.** No way for an app to ask for it was found (Wayland has no such request), so the View menu does not offer it.
+- **Always on top.** An app has no way to ask for this on Wayland, so the View menu does not offer it.
 
-Built since the first release, and waiting for a real display and speakers: the audio equaliser (Settings, Audio: ten bands, plus or minus 12 dB) and gapless playback (the next song is handed to the engine shortly before the current one ends).
+## Built, but not tested
+
+These features are built. They wait for a test with a real display and speakers:
+
+- The audio equaliser (Settings, Audio). It has ten bands of plus or minus 12 dB.
+- Gapless playback. The player gives the next song to the engine shortly before the current song ends.
 
 ## Waiting for a real display
 
-- Music pages, video in the window, menus and tags, settings, radio, and the experimental direct route. Each list is in [testing status](technical/testing-status.md).
+- Music pages, video in the window, menus and tags, settings, radio and the experimental direct route. [Testing status](technical/testing-status.md) has a list for each one.

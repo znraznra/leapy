@@ -5,11 +5,11 @@ labels: enhancement
 ---
 
 **What were you trying to do?**
-<!-- Describe the moment it got in your way, not only the feature you have in mind. -->
+<!-- Describe the moment when Leapy stopped you. Do not only name the feature that you want. -->
 
 **What would you like to happen?**
 
 **What do you do instead today?**
 
 **Anything else**
-<!-- Screenshots, links, how another player handles it. Please check the "Not planned" part of the roadmap (docs/ROADMAP.md) first: a few things are left out on purpose. -->
+<!-- Screenshots, links, or how another player does it. Read the "Not built yet" part of the roadmap (docs/ROADMAP.md) first. We left a few things out on purpose. -->

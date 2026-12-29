@@ -1,69 +1,71 @@
 # Contributing to Leapy
 
-Thanks for wanting to help. Leapy is the music and video player for [Lapin UX](https://github.com/znraznra/lapin-ux), a desktop for people who just want things to work. You don't have to write code to make it better. Testing it and telling us what broke is just as valuable.
+Thank you for your help. Leapy is the music and video player for [Lapin UX](https://github.com/znraznra/lapin-ux), a desktop for people who want things to work. You do not need to write code to help. To test the player and report what does not work is also very useful.
 
-Please read the [Code of Conduct](CODE_OF_CONDUCT.md) first. Security problems follow the [Security Policy](SECURITY.md), not a public issue.
+Read the [Code of Conduct](CODE_OF_CONDUCT.md) first. Report security problems as the [Security Policy](SECURITY.md) says. Do not use a public issue.
 
 ## Ways to help
 
-- **Test it on your own computer** and report what doesn't work. Much of it can only be checked on a real display with real sound, video and graphics cards. The [testing guide](TESTING.md) lists what still needs a look.
-- **Fix or improve the docs**: the README, the files in [`docs/`](docs/), the testing guide.
+- **Test Leapy on your own computer** and report what does not work. You can check many things only on a real display, with real sound, video and graphics cards. The [testing guide](TESTING.md) lists what needs a test.
+- **Fix or improve the docs.** These are the README, the files in [`docs/`](docs/) and the testing guide.
 - **Pick up a bug or a feature** from the [issue list](https://github.com/znraznra/Leapy/issues).
-- **Help others** by answering questions in [Discussions](https://github.com/znraznra/Leapy/discussions).
+- **Help others.** Answer questions in [Discussions](https://github.com/znraznra/Leapy/discussions).
 
-## Reporting a bug
+## Report a bug
 
-1. Check the [open issues](https://github.com/znraznra/Leapy/issues) first. If it's there, add what you know to it.
-2. Otherwise open a new issue with the **Bug report** template.
-3. Tell us how you ran it, which file or station you used, and what you did before the problem appeared.
-4. Attach the terminal output from starting the player from a terminal. It saves a lot of guessing.
+1. Look at the [open issues](https://github.com/znraznra/Leapy/issues). If the bug is there, add what you know to it.
+2. If it is not there, open a new issue with the **Bug report** template.
+3. Say how you ran Leapy, which file or station you used, and what you did before the problem started.
+4. Attach the terminal output. To get it, start the player from a terminal. This output helps us find the cause.
 
-If you're not sure whether it's a bug, ask in Discussions.
+If you do not know if it is a bug, ask in Discussions.
 
-## Suggesting a feature
+## Suggest a feature
 
-Open an issue with the **Feature request** template. Say what you were trying to do and where it got in the way, not only the feature you'd like. A few things are left out on purpose, so check the "Not planned" part of the [roadmap](docs/ROADMAP.md) first.
+Open an issue with the **Feature request** template. Say what you wanted to do and where Leapy stopped you. Do not only name the feature that you want. We left some things out on purpose. Read the "Not built yet" part of the [roadmap](docs/ROADMAP.md) first.
 
-For anything big, please talk to us in an issue before you spend time on it.
+For a big change, talk to us in an issue before you start work.
 
-## Sending a change
+## Send a change
 
-You'll need Arch Linux (or an Arch-based system), Rust, and a little patience: the first build takes a while.
+You need Arch Linux (or an Arch-based system) and Rust. The first build takes a long time.
 
 1. Fork the repository and make a branch.
 2. Build with `cargo build` and try your change.
 3. Run `cargo test`. All tests must pass.
 4. Open a pull request and fill in the template.
 
-### Rules that protect other people's computers
+### Rules that protect the computers of other people
 
-These come from real bugs. Please read [CLAUDE.md](CLAUDE.md) in full before changing anything in the areas below. It is written for both people and AI assistants.
+These rules come from real bugs. Read [CLAUDE.md](CLAUDE.md) in full before you change anything in the areas below. It is for people and for AI assistants.
 
-- **The player writes only its own folders.** Its settings live in `~/.config/dev.lapinux.Leapy`. It must not change shared COSMIC or GTK settings, or the user's own mpv configuration. The one exception is File types: Apply sets the ticked audio and video types in the user's `mimeapps.list` (and COSMIC's desktop-specific file when present), at the user's explicit request.
-- **No network access you were not asked for.** Only playing a station, opening a web address, searching or updating the station directory, and adding or saving a station logo may reach the network. See [the privacy rule](docs/TECHNICAL.md#privacy-rule).
-- **Keep the player working without a crash.** Errors from files, D-Bus and the mpv engine must be shown to the user, not turned into a panic.
+- **The player writes only to its own folders.** Its settings are in `~/.config/dev.lapinux.Leapy`. It must not change shared COSMIC or GTK settings. It must not change the mpv configuration of the user. There is one exception: File types. When the user selects Apply, the player sets the ticked audio and video types in the `mimeapps.list` of the user. It also sets them in the desktop-specific file of COSMIC, if that file exists. The user asked for this explicitly.
+- **Do not use the network without a request.** Only these actions can use the network: play a station, open a web address, search or update the station directory, and add or save a station logo. See [the privacy rule](docs/TECHNICAL.md#privacy-rule).
+- **Do not let the player crash.** Show the user the errors from files, D-Bus and the mpv engine. Do not turn them into a panic.
 
 ### Before you open the pull request
 
 - `cargo build` and `cargo test` pass.
 - `cargo check --locked` passes at the pinned revisions in `Cargo.toml`.
-- You tried the change, and you say how in the pull request.
-- Screenshots are attached for anything people can see.
-- The docs are updated: the README if it's something users notice, and [`docs/TECHNICAL.md`](docs/TECHNICAL.md) with the details in the file for its area under `docs/technical/`.
+- You tried the change. Say how in the pull request.
+- You attached screenshots for anything that the user can see.
+- You updated the docs. Update the README if users will notice the change. Put the details in [`docs/TECHNICAL.md`](docs/TECHNICAL.md) and in the file for its area under `docs/technical/`.
 
-### Words matter
+### Words
 
-Lapin UX is described as a desktop you already know how to use, with a zero learning curve. In the README, docs, package descriptions, on-screen text and commit messages, describe what the thing does and don't compare it to another operating system or its version names. Call the key the **Super** key. [CLAUDE.md](CLAUDE.md) lists the few exceptions, such as third-party credits.
+Lapin UX is a desktop that you already know how to use, with zero learning curve. In the README, the docs, package descriptions, on-screen text and commit messages, describe what a thing does. Do not compare it to another operating system or to its version names. Call the key the **Super** key. [CLAUDE.md](CLAUDE.md) lists the few exceptions, such as third-party credits.
+
+Write the docs in [ASD-STE100](https://www.asd-ste100.org/) (Simplified Technical English): short sentences, one idea in each sentence, active voice and simple words.
 
 ### Commits and issues
 
-- Write the commit message in plain words: what changed and why.
-- Refer to the issue with `Refs #123`, not `Fixes #123`. Bugs here are closed only after someone confirms the fix on real hardware.
-- Keep one change per pull request where you can. Small ones are reviewed faster.
+- Write the commit message in plain words. Say what changed and why.
+- Refer to the issue with `Refs #123`. Do not use `Fixes #123`. We close bugs only after someone confirms the fix on real hardware.
+- Keep one change in each pull request when you can. We review small pull requests faster.
 
 ## Licence
 
-Leapy is released under GPL-3.0-only, see [LICENSE](LICENSE). By sending a change you agree that it is released under GPL-3.0-only. Third-party assets keep their own licences, listed in [CREDITS.md](CREDITS.md). Please don't add anything you don't have the right to share, and don't add Microsoft logos, artwork or proprietary fonts.
+Leapy is released under GPL-3.0-only. See [LICENSE](LICENSE). When you send a change, you agree that it is released under GPL-3.0-only. Third-party assets keep their own licences. [CREDITS.md](CREDITS.md) lists them. Do not add anything that you do not have the right to share. Do not add Microsoft logos, artwork or proprietary fonts.
 
 ## Questions
 

@@ -1,71 +1,72 @@
 # Security Policy
 
-Leapy plays the files and streams you choose, talks to mpv over a local socket, and listens to the desktop's media keys and sleep signals over D-Bus. Security problems matter here too. Thank you for helping keep it safe.
+Leapy plays the files and streams that you choose. It talks to mpv over a local socket. It listens to the media keys and sleep signals of the desktop over D-Bus. Security problems matter here too. Thank you for helping to keep Leapy safe.
 
 ## Supported versions
 
-Leapy is still a preview, and only the latest code is supported.
+Leapy is a preview. Only the latest code is supported.
 
 | Version | Supported |
 |---|---|
 | `main` branch (what `makepkg` builds from) | Yes |
 | Older commits and older installed builds | No: update with `git pull` and build again |
 
-Fixes go into `main`; there are no separate release branches yet.
+Fixes go into `main`. There are no separate release branches yet.
 
 ## Report a vulnerability
 
-**Please don't open a public issue for a security problem.** Report it privately:
+**Do not open a public issue for a security problem.** Report it in private:
 
-1. Open the repository's **Security** tab.
+1. Open the **Security** tab of the repository.
 2. Choose **Report a vulnerability**.
 3. Describe what you found. Only the maintainer can see the report.
 
-Helpful details:
-- what is affected (for example the video path, the socket to mpv, the station directory, tag editing, MPRIS)
-- the steps to reproduce it, or a short proof of concept
-- what an attacker could do with it, and what they need first (a local account, a malicious file, a malicious station)
-- your build (the commit shown by `git log -1` in the folder you built from) and your Linux distribution
+These details help us:
 
-A partial report is fine. Send what you have, and add to it later.
+- What is affected (for example the video path, the socket to mpv, the station directory, tag editing or MPRIS).
+- The steps to reproduce the problem, or a short proof of concept.
+- What an attacker can do with it, and what the attacker needs first (a local account, a malicious file or a malicious station).
+- Your build (the commit that `git log -1` shows in the folder you built from) and your Linux distribution.
+
+A partial report is fine. Send what you have. You can add to it later.
 
 ## What to expect
 
-Leapy is maintained by volunteers, so these are goals, not guarantees:
+Volunteers maintain Leapy. These are goals, not guarantees:
 
-- A first reply within **7 days**.
-- A status update within **14 days**, saying whether it is confirmed and how serious we think it is.
-- A fix for serious problems as soon as it can be made safely. Smaller ones may wait for the next round of work.
-- Credit in the fix notes if you want it. Say so in your report, or ask to stay anonymous.
+- A first reply in **7 days**.
+- A status update in **14 days**. It says if we confirm the problem and how serious we think it is.
+- A fix for serious problems as soon as we can make it safely. Smaller problems can wait for the next round of work.
+- Credit in the fix notes, if you want it. Say so in your report. You can also ask to stay anonymous.
 
 There is no bug bounty.
 
-Please give us reasonable time to fix a problem before telling anyone else. We will keep you informed, and we will tell you when it is safe to publish.
+Give us reasonable time to fix a problem before you tell anyone else. We keep you informed. We tell you when it is safe to publish.
 
 ## What counts
 
-These parts handle data from outside the player, so reports about them are especially welcome:
+These parts handle data from outside the player. Reports about them are especially welcome:
 
-- files and playlists that make the player read, write or run something they should not (`.m3u`, `.pls`, subtitle files, tags, cover pictures)
-- the **mpv socket** and the engine: a way for another local program to take control of playback or change mpv settings
-- **station directory and logo downloads**: a response that makes the player run something, write outside its own folder, or fetch more than it was asked to
-- **MPRIS and media keys** on the session bus: a message from another program that does more than control playback
-- the **settings and data files** in `~/.config/dev.lapinux.Leapy`, for example stream keys or private addresses being written where other people can read them
-- the **video path**, including the experimental route that sends video straight to the screen
+- Files and playlists that make the player read, write or run something that it must not (`.m3u`, `.pls`, subtitle files, tags, cover pictures).
+- The **mpv socket** and the engine: a way for another local program to take control of playback or to change mpv settings.
+- **Station directory and logo downloads**: a response that makes the player run something, write outside its own folder, or fetch more than it was asked to fetch.
+- **MPRIS and media keys** on the session bus: a message from another program that does more than control playback.
+- The **settings and data files** in `~/.config/dev.lapinux.Leapy`. For example, stream keys or private addresses that are written where other people can read them.
+- The **video path**, including the experimental route that sends video straight to the screen.
 
-## What doesn't
+## What does not count
 
-- Problems in software the player is built on, such as mpv, libmpv, FFmpeg, libcosmic, Lapin UX's own crates, or the third-party services credited in [CREDITS.md](CREDITS.md). Please report those to their own projects. If the player makes the problem worse, tell us as well.
-- Things that need you to already have full administrator (root) access.
+- Problems in software that the player uses, such as mpv, libmpv, FFmpeg, libcosmic, the crates of Lapin UX, or the third-party services in [CREDITS.md](CREDITS.md). Report those to their own projects. If the player makes the problem worse, tell us also.
+- Problems that need full administrator (root) access first.
 - Missing "hardening" with no way to exploit it.
-- Everyday bugs, crashes and look problems that aren't a security risk. Please use the normal [issue tracker](https://github.com/znraznra/Leapy/issues) for those.
+- Everyday bugs, crashes and look problems that are not a security risk. Use the normal [issue tracker](https://github.com/znraznra/Leapy/issues) for those.
 
-## Acting in good faith
+## Good faith
 
-If you look for problems carefully and follow this policy (test only on your own machines, don't touch other people's data, don't disrupt other people's use, and report privately), we will treat it as help, not as an attack, and we won't pursue it.
+You can look for problems if you are careful and you follow this policy. This means: test only on your own machines, do not touch the data of other people, do not disrupt the use of other people, and report in private. We treat this as help, not as an attack, and we do not take action against you.
 
-## Staying safe while it's a preview
+## Stay safe while Leapy is a preview
 
-- Build and install from this repository only.
-- Keep your system and mpv updated.
-- Don't play files or open stations from people you don't trust, the same as with any media player.
+- Build and install only from this repository.
+- Keep your system and mpv up to date.
+- Do not play files or open stations from people that you do not trust. This is the same as with any media player.

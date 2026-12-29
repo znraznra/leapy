@@ -19,6 +19,7 @@
 </p>
 
 <p align="center">
+  <a href="#screenshots">Screenshots</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#features">Features</a> ·
   <a href="docs/TECHNICAL.md">Documentation</a> ·
@@ -26,26 +27,44 @@
   <a href="CONTRIBUTING.md">Contribute</a>
 </p>
 
-Leapy keeps your music library, plays video inside its own window and tunes in to internet radio stations you choose. The mpv engine does the playing, and the player keeps its own mpv settings, so your own mpv setup stays as it is. It lives in its own repository so it can be updated apart from the rest of Lapin UX, and Lapin UX does not install it for you.
+Leapy keeps your music library. It plays video in its own window. It also plays internet radio stations that you choose. The mpv engine plays the media. Leapy keeps its own mpv settings, so your own mpv setup does not change. Leapy lives in its own repository, so you can update it separately from Lapin UX. Lapin UX does not install Leapy for you.
 
-> **Preview.** Everything listed below is built. Most of the work left is checking it on real hardware: the audio equaliser and gapless playback are built and wait for a test with a real display and speakers. See the [roadmap](docs/ROADMAP.md) and the [testing status](docs/technical/testing-status.md).
+> **Preview.** All the features below are built. Most of the remaining work is to test them on real hardware. The audio equaliser and gapless playback are built, but nobody has tested them with a real display and speakers. See the [roadmap](docs/ROADMAP.md) and the [testing status](docs/technical/testing-status.md).
 
 ## Features
 
-- **Music library.** Listen Now, albums, artists, songs, genres, years, composers and folders, plus favourites, playlists and search.
-- **Video.** Plays inside the window, with chapters, audio and subtitle tracks, playback speed, A-B repeat and picture adjustments.
-- **Radio.** Add your own stations, or find some in the [Radio Browser](https://www.radio-browser.info/) directory. No station list is built in.
-- **The usual controls.** A menu bar, media keys, a mini player, a choice of output device, and `.m3u` and `.pls` playlists.
-- **File details.** Tags and cover art can be edited without the player ever writing into the original file.
-- **Settings** for playback, audio, video, subtitles, the library, the network, keyboard and mouse, and advanced options. The player follows the system's light or dark theme.
+- **Music library.** Listen Now, albums, artists, songs, genres, years, composers and folders. You also get favourites, playlists and search.
+- **Video.** Video plays inside the window. It has chapters, audio and subtitle tracks, playback speed, A-B repeat and picture adjustments.
+- **Radio.** Add your own stations, or find stations in the [Radio Browser](https://www.radio-browser.info/) directory. Leapy has no built-in station list.
+- **The usual controls.** Leapy has a menu bar, media keys, a mini player and a choice of output device. It reads `.m3u` and `.pls` playlists.
+- **File details.** You can edit tags and cover art. Leapy never writes into the original file.
+- **Settings.** Pages cover playback, audio, video, subtitles, the library, the network, keyboard and mouse, and advanced options. Leapy follows the light or dark theme of the system.
 
 ### Private by default
 
-Nothing leaves your computer until you ask for it. The player goes online only when you play a station, open a web address, search or update from the station directory, or add or save a station that has a logo.
+Nothing leaves your computer until you ask for it. Leapy goes online only when you do one of these actions:
+
+- Play a station.
+- Open a web address.
+- Search or update the station directory.
+- Add or save a station that has a logo.
+
+## Screenshots
+
+These screenshots come from a headless session with a small demo library of generated tones and a test-pattern video. They do not show real media.
+
+| | |
+|---|---|
+| <img src="docs/images/music-album-queue.png" alt="Leapy playing the song Parade from Demo Album. The song list is in the centre and the queue is on the right."> | <img src="docs/images/video-playback.png" alt="Leapy playing a test-pattern video inside its window, with the control bar over the picture."> |
+| **Music.** An album page with the queue. | **Video.** Video plays inside the window. |
+| <img src="docs/images/music-albums.png" alt="The Albums page of Leapy with one album card."> | <img src="docs/images/radio.png" alt="The Radio page of Leapy with the fields to search the station directory."> |
+| **Albums.** Each album is a card. | **Radio.** Search the directory, or add your own station. |
+| <img src="docs/images/settings-audio.png" alt="The Audio page of Settings, with sound output, speakers and the equaliser."> | |
+| **Settings.** The Audio page has the equaliser. | |
 
 ## Quick start
 
-You need Arch Linux or an Arch-based distribution. Prebuilt packages aren't published yet, so build the package yourself:
+You need Arch Linux or an Arch-based distribution. Prebuilt packages are not available yet. Build the package yourself:
 
 ```sh
 git clone https://github.com/znraznra/Leapy.git
@@ -53,22 +72,22 @@ cd Leapy/packaging/arch
 makepkg -si
 ```
 
-`makepkg -s` installs what the build and the player need.
+`makepkg -s` installs the packages that the build and the player need.
 
-- **Coming from an older Lapin UX?** Builds of Lapin UX from before the player moved here include it. Update Lapin UX first, since its new build leaves the player out, and then install this package.
-- **Installed it as `lapin-media-player`?** Answer yes when pacman asks to remove that package. Your settings, playlists and stations move over the first time Leapy starts.
-- **Want it gone?** Run `sudo pacman -R leapy`. Your settings stay in `~/.config/dev.lapinux.Leapy`.
-- **Something broke?** The [test checklist](TESTING.md) says what to check, then [open an issue](https://github.com/znraznra/Leapy/issues/new/choose).
+- **Do you use an older Lapin UX?** Older builds of Lapin UX include the player. Update Lapin UX first, because its new build does not include the player. Then install this package.
+- **Did you install it as `lapin-media-player`?** Answer yes when pacman asks to remove that package. Your settings, playlists and stations move to the new name the first time Leapy starts.
+- **Do you want to remove it?** Run `sudo pacman -R leapy`. Your settings stay in `~/.config/dev.lapinux.Leapy`.
+- **Does something not work?** The [test checklist](TESTING.md) tells you what to check. Then [open an issue](https://github.com/znraznra/Leapy/issues/new/choose).
 
 ## Keyboard shortcuts
 
-These keys work while a video is shown. Each one can be changed in Settings, on the Keyboard and mouse page. Escape always leaves full screen.
+These keys work while a video shows. You can change each key in Settings, on the Keyboard and mouse page. The Escape key always leaves full screen.
 
-| Key | What happens |
+| Key | Action |
 |---|---|
 | Space | Play or pause |
-| Left / Right | Back or forward 10 seconds |
-| Up / Down | Volume up or down |
+| Left / Right | Go back or forward 10 seconds |
+| Up / Down | Increase or decrease the volume |
 | M | Mute |
 | F | Full screen |
 | N / P | Next / previous |
@@ -77,36 +96,36 @@ These keys work while a video is shown. Each one can be changed in Settings, on 
 | Backspace | Normal speed |
 | V | Next subtitle track |
 
-## Building for development
+## Build for development
 
 ```sh
 cargo build
 cargo test
 ```
 
-A plain `cargo build` uses the libraries as published. The package build also applies Lapin UX's patches (screen readers, text contrast, drag and drop) inside a private cargo home, so test those through `makepkg`.
+A plain `cargo build` uses the libraries as published. The package build also applies the Lapin UX patches (screen readers, text contrast, drag and drop) in a private cargo home. To test the patches, use `makepkg`.
 
-The title bar label, the slider widgets and the crash log come from the `lapin-ux-ui` and `lapin-ux-core` crates in Lapin UX. `Cargo.toml` pins both to one commit and the patches come from that same commit, so the two revisions always move together.
+The title bar label, the slider widgets and the crash log come from the `lapin-ux-ui` and `lapin-ux-core` crates in Lapin UX. `Cargo.toml` pins both crates to one commit. The patches come from that same commit, so the two revisions always change together.
 
 ## Documentation
 
 | | |
 |---|---|
-| [Technical reference](docs/TECHNICAL.md) | How the player is built, with one file per area under [`docs/technical/`](docs/technical/) |
-| [Architecture](docs/ARCHITECTURE.md) | The two engines, the shared event type, and who owns playback state |
-| [Roadmap](docs/ROADMAP.md) | What is still to build, and what needs a real display to test |
-| [Work log](docs/WORKLOG.md) | The days the player was worked on, from the commit history |
-| [Testing](TESTING.md) | How to check a change before a pull request |
+| [Technical reference](docs/TECHNICAL.md) | How the player is built. One file for each area is in [`docs/technical/`](docs/technical/) |
+| [Architecture](docs/ARCHITECTURE.md) | The two engines, the shared event type and who owns the playback state |
+| [Roadmap](docs/ROADMAP.md) | What is not built yet, and what needs a real display to test |
+| [Work log](docs/WORKLOG.md) | The days that people worked on the player, from the commit history |
+| [Testing](TESTING.md) | How to check a change before you open a pull request |
 | [Credits](CREDITS.md) | Third-party parts and trademarks |
 
 ## Get involved
 
-- **Help:** read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request, and follow the [Code of Conduct](CODE_OF_CONDUCT.md).
-- **Ask:** use the [issue templates](https://github.com/znraznra/Leapy/issues/new/choose) for bugs and feature requests.
-- **Security:** please report problems privately, as described in [SECURITY.md](SECURITY.md).
+- **Help:** read [CONTRIBUTING.md](CONTRIBUTING.md) before you open a pull request. Follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+- **Ask:** use the [issue templates](https://github.com/znraznra/Leapy/issues/new/choose) for bug reports and feature requests.
+- **Security:** report problems in private, as [SECURITY.md](SECURITY.md) describes.
 
 ## License
 
-Copyright © 2026 Znra. Leapy is released under GPL-3.0-only, the same licence as the Lapin UX crates it builds on. The full text is in [LICENSE](LICENSE). Third-party parts keep their own licences. [CREDITS.md](CREDITS.md) lists them, along with the trademark notices.
+Copyright © 2026 Znra. Leapy is released under GPL-3.0-only, the same licence as the Lapin UX crates it uses. The full text is in [LICENSE](LICENSE). Third-party parts keep their own licences. [CREDITS.md](CREDITS.md) lists them, with the trademark notices.
 
-Leapy is an independent project, not affiliated with or endorsed by Microsoft. It ships no Microsoft logos, artwork or proprietary fonts.
+Leapy is an independent project. It is not affiliated with or endorsed by Microsoft. It ships no Microsoft logos, artwork or proprietary fonts.

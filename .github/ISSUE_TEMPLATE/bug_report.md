@@ -1,6 +1,6 @@
 ---
 name: Bug report
-about: Something in Leapy doesn't work or looks wrong
+about: Something in Leapy does not work or looks wrong
 labels: bug
 ---
 
@@ -23,4 +23,4 @@ labels: bug
 **Screenshot**
 
 **Terminal output**
-<!-- Start the player from a terminal (`leapy`), reproduce the problem, and paste the lines printed around it. -->
+<!-- Start the player from a terminal (`leapy`). Cause the problem again. Paste the lines that the player prints around it. -->

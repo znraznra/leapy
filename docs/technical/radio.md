@@ -4,11 +4,34 @@
 
 ## Radio
 
-- A single click on a station highlights it, and a double-click plays it. The Station menu (right-click) also plays it.
-- There are no built-in stations. Add one with a name, a stream address, and an optional genre and logo (a picture address or a file, PNG or JPEG), or import `.m3u` or `.json`. Both formats can be exported. Saved stations can be edited, deleted, made favourites and reordered (the move buttons are hidden while a filter is typed).
-- **Find stations** searches [radio-browser.info](https://www.radio-browser.info/) by name, genre and country. Its homepage states that the data is public domain and the software GPL. The directory is contacted only when you press Search, Show more or the update button, with a User-Agent that holds the player's name and version and nothing else. A result can be played without saving it, or added.
-- Updating brings the stations that came from the directory up to date and keeps their order and favourites. A station the directory no longer lists is kept as it was. One it still lists but whose address now fails the address check below is removed, and the note says how many were. Stations that share one address are each checked and updated; only search results leave out repeats. Editing the name, address, genre or logo of such a station detaches it, so updates leave it alone.
-- A station that had played and then stops is tried again after 2, 5, 10, 20 and 30 seconds. One that never played is not retried, and a notice says it could not be played. A station that played for a minute gets all the tries again.
-- Directory requests and logo downloads go through `curl` (a package dependency) with `.curlrc` ignored, size and time limits, and HTTPS only for the directory. Logos are fetched when you add, save or update a station, and when a station plays without one on this computer (a search result on trial included), and kept in `~/.config/dev.lapinux.Leapy/logos/`, so opening the player contacts nothing. Search results show no logos.
-- These checks apply to what the directory sends (search results and updates), not to addresses you type or import. Directory addresses that are not public http or https addresses are left out. Host names are looked up when a list is made, and a station or logo whose name points at a private address is dropped; on an update a refused logo is not replaced by the saved one. A name that cannot be looked up (an error, or no answer within 5 seconds) keeps its address, and a name that changes its answer afterwards is not caught.
-- While a station plays, the player shows the song the station names in its stream title: the title, with the artist and the station's name under it (the desktop's media controls get the station's name as the album). When the stream title names no song (it is empty, repeats the station's name, is a file name or address such as `radio.mp3`, or is a stand-in such as "Unknown" or the llama placeholder some servers send), the player shows the saved station name, with its genre and country under it, and its logo. The stream's own file name and tags are never shown for a station. A search result on trial shows what the directory gave for it. The country comes from the directory, is saved with the station and kept when the station is edited; stations you add yourself have none. Changing the address of the playing station keeps what is playing shown as the old station until the new address is played. A stream opened by its address, not as a station, gives the desktop's media controls its stream title as the title when it sends one.
+- **Play.** A single click on a station highlights it. A double-click plays it. The Station menu (right-click) also plays it.
+- **Stations.** The player has no built-in stations.
+  - To add a station, give a name, a stream address and, if you want, a genre and a logo. The logo can be a picture address or a file (PNG or JPEG). You can also import `.m3u` or `.json`. You can export both formats.
+  - You can edit, delete, make favourite and reorder saved stations. The move buttons are hidden while you type a filter.
+- **Find stations.** This search uses [radio-browser.info](https://www.radio-browser.info/). You can search by name, genre and country. The homepage of the directory says that the data is public domain and the software is GPL.
+  - The player contacts the directory only when you press Search, Show more or the update button. The User-Agent holds the name and version of the player and nothing else.
+  - You can play a result without saving it, or add it.
+- **Update.** An update brings the stations that came from the directory up to date. It keeps their order and favourites.
+  - If the directory no longer lists a station, the player keeps the station as it was.
+  - If the directory lists a station but its address now fails the address check below, the player removes the station. The note says how many stations it removed.
+  - The player checks and updates each of the stations that share one address. Only search results leave out repeats.
+  - If you edit the name, address, genre or logo of such a station, it detaches from the directory. Updates then leave it alone.
+- **Retries.** If a station that played then stops, the player tries it again after 2, 5, 10, 20 and 30 seconds. The player does not retry a station that never played. A notice says that the station could not be played. If a station played for a minute, it gets all the tries again.
+- **Downloads.** Directory requests and logo downloads go through `curl` (a package dependency). The player ignores `.curlrc`, sets size and time limits, and uses HTTPS only for the directory.
+  - The player fetches logos when you add, save or update a station. It also fetches a logo when a station plays and has no logo on this computer. This includes a search result on trial.
+  - The player keeps logos in `~/.config/dev.lapinux.Leapy/logos/`. When you open the player, it contacts nothing.
+  - Search results show no logos.
+- **Address checks.** These checks apply to what the directory sends (search results and updates). They do not apply to addresses that you type or import.
+  - The player leaves out directory addresses that are not public http or https addresses.
+  - The player looks up host names when it makes a list. It drops a station or logo when the name points at a private address.
+  - On an update, if the player refuses a logo, it does not replace it with the saved logo.
+  - If a name cannot be looked up (an error, or no answer in 5 seconds), the player keeps its address.
+  - The player does not catch a name that changes its answer afterwards.
+- **What shows while a station plays.**
+  - If the stream title names a song, the player shows the title. The artist and the name of the station are under it. The media controls of the desktop get the name of the station as the album.
+  - The stream title can name no song in these cases: it is empty; it repeats the name of the station; it is a file name or address such as `radio.mp3`; or it is a stand-in such as "Unknown" or the llama placeholder that some servers send. In these cases, the player shows the saved name of the station. The genre and country are under it, and the logo is shown.
+  - The player never shows the file name or the tags of the stream for a station.
+  - A search result on trial shows what the directory gave for it.
+  - The country comes from the directory. The player saves it with the station and keeps it when you edit the station. Stations that you add yourself have no country.
+  - If you change the address of the station that plays, the player keeps the old station on screen until it plays the new address.
+  - If you open a stream by its address (not as a station) and the stream sends a stream title, the media controls of the desktop get it as the title.
